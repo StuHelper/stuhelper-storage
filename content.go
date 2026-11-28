@@ -235,29 +235,19 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 			return nil, e
 		}
 		h := ContentHandle{CreatedAt: s.now(), ID: id, GroupID: g.ID, Owner: p, CreationHash: requestHash(r), Revision: 1, State: "active", References: []Reference{}}
+		var sourceID, sourceGroup string
 		if r.ReuseFrom != "" {
-			object, sourceGroup, e := s.contentSource(ctx, tx, p, r.ReuseFrom)
+			sourceID, sourceGroup, e = s.contentSourceLocation(ctx, tx, p, r.ReuseFrom)
 			if e != nil {
 				return nil, e
 			}
-			if object.Size != g.Size || object.SHA256 != g.SHA256 {
-				return nil, ErrConflict
-			}
-			h.SourceID = r.ReuseFrom
-			h.SourceObject = object.ID
-			h.SourceGroup = sourceGroup
-			if sourceGroup == g.ID {
-				h.Verified = true
-				h.SourceID = ""
-				h.SourceObject = ""
-				h.SourceGroup = ""
-			}
 		}
+		var groups []ContentGroup
 		if r.ReserveFor != nil {
 			if e := s.authorize(ctx, p, "storage.objects.create", "", *r.ReserveFor); e != nil {
 				return nil, e
 			}
-			groups := []ContentGroup{g}
+			groups = append(groups, g)
 			if *r.ReserveFor != r.Protection {
 				next := groupRequest
 				next.Protection = *r.ReserveFor
@@ -268,22 +258,47 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 				groups = append(groups, target)
 				h.PreparedGroup = target.ID
 			}
-			// Workers lock objects before instances. Acquire every affected object
-			// in stable order before either stage reserves the shared instance rows.
-			ids := []string{g.ObjectID}
-			if len(groups) == 2 {
-				ids = append(ids, groups[1].ObjectID)
+		}
+		// Replication workers take the object's advisory lock before its row.
+		// Include the reuse source before reading it or reserving either group.
+		var ids []string
+		for _, group := range groups {
+			ids = append(ids, group.ObjectID)
+		}
+		if sourceID != "" {
+			ids = append(ids, sourceID)
+		}
+		slices.Sort(ids)
+		for _, objectID := range slices.Compact(ids) {
+			if e := tx.Lock("object:" + objectID); e != nil {
+				return nil, e
 			}
-			slices.Sort(ids)
-			for _, objectID := range ids {
-				if e := tx.Lock("object:" + objectID); e != nil {
-					return nil, e
-				}
+		}
+		var source Object
+		if sourceID != "" {
+			source, e = s.readContentSource(ctx, tx, p, sourceID, sourceGroup)
+			if e != nil {
+				return nil, e
 			}
-			for _, group := range groups {
-				if e := s.reserveGroup(ctx, tx, p, group); e != nil {
-					return nil, e
-				}
+			if source.Size != g.Size || source.SHA256 != g.SHA256 {
+				return nil, ErrConflict
+			}
+			if sourceGroup == g.ID {
+				h.Verified = true
+			} else {
+				h.SourceID, h.SourceObject, h.SourceGroup = r.ReuseFrom, source.ID, sourceGroup
+			}
+		}
+		for _, group := range groups {
+			if e := s.reserveGroup(ctx, tx, p, group); e != nil {
+				return nil, e
+			}
+		}
+		if sourceID != "" {
+			// Reservation locks candidate instances in order. Check source health
+			// afterwards so individual healthy replicas cannot invert that order.
+			if e := s.checkContentSource(tx, source); e != nil {
+				return nil, e
 			}
 		}
 		if e = tx.SaveContentHandle(h); e != nil {
@@ -303,44 +318,61 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 	return s.contentStatusAction(ctx, p, out.ID, "storage.objects.create")
 }
 func (s *Service) contentSource(ctx context.Context, tx Transaction, p Principal, id string) (Object, string, error) {
+	objectID, group, err := s.contentSourceLocation(ctx, tx, p, id)
+	if err != nil {
+		return Object{}, "", err
+	}
+	o, err := s.readContentSource(ctx, tx, p, objectID, group)
+	if err != nil {
+		return o, group, err
+	}
+	return o, group, s.checkContentSource(tx, o)
+}
+
+// The caller holds the content ledger lock, so a handle cannot change groups
+// between resolving its physical object and locking that object.
+func (s *Service) contentSourceLocation(ctx context.Context, tx Transaction, p Principal, id string) (string, string, error) {
+	if !contentID(id) {
+		return id, "", nil
+	}
+	h, g, err := s.contentGuard(ctx, tx, p, "storage.objects.reuse", id)
+	if err != nil {
+		return "", "", err
+	}
+	if h.State != "active" || !h.Verified || h.PendingGroup != "" {
+		return "", "", ErrConflict
+	}
+	return g.ObjectID, g.ID, nil
+}
+
+func (s *Service) readContentSource(ctx context.Context, tx Transaction, p Principal, objectID, group string) (Object, error) {
 	var o Object
-	group := ""
-	if contentID(id) {
-		h, g, e := s.contentGuard(ctx, tx, p, "storage.objects.reuse", id)
-		if e != nil {
-			return o, group, e
-		}
-		if h.State != "active" || !h.Verified || h.PendingGroup != "" {
-			return o, group, ErrConflict
-		}
-		group = g.ID
-		var e2 error
-		o, e2 = tx.Object(g.ObjectID)
-		if e2 != nil {
-			return o, group, e2
+	var err error
+	if group == "" {
+		o, err = s.objectGuard(ctx, tx, p, "storage.objects.reuse", objectID)
+		if err == nil && (o.Owner != p || o.ContentGroup != "") {
+			return o, ErrDenied
 		}
 	} else {
-		var e error
-		o, e = s.objectGuard(ctx, tx, p, "storage.objects.reuse", id)
-		if e != nil {
-			return o, group, e
-		}
-		if o.Owner != p || o.ContentGroup != "" {
-			return o, group, ErrDenied
-		}
+		o, err = tx.Object(objectID)
 	}
-	if o.Protection.Class == "restricted" {
-		return o, group, ErrDenied
+	if err == nil && o.Protection.Class == "restricted" {
+		return o, ErrDenied
 	}
-	st, e := s.status(tx, o)
-	if e != nil {
-		return o, group, e
+	return o, err
+}
+
+func (s *Service) checkContentSource(tx Transaction, o Object) error {
+	st, err := s.status(tx, o)
+	if err != nil {
+		return err
 	}
 	if o.State == "deleting" || o.State == "deleted" || st.Healthy < 1 {
-		return o, group, ErrUnavailable
+		return ErrUnavailable
 	}
-	return o, group, nil
+	return nil
 }
+
 func (s *Service) ensureContentObject(ctx context.Context, actor Principal, g ContentGroup) (Status, error) {
 	var out Status
 	err := s.repo.Transaction(ctx, func(tx Transaction) error {
