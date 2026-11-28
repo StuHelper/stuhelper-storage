@@ -103,6 +103,75 @@ func TestSharedContentConcurrentProofAndSinglePhysicalObject(t *testing.T) {
 		}
 	}
 }
+func TestPreparedReuseWaitsForWorkerBeforeLockingSourceRow(t *testing.T) {
+	h := harnessFor(t)
+	for i := range 3 {
+		h.instance(t, fmt.Sprint(i), fmt.Sprint(i), 4096)
+	}
+	data := []byte("reuse during replication")
+	req := sharedRequest(data)
+	req.ReserveFor = &req.Protection
+	source := sharedCreate(t, h, "source", req)
+	h.ingest(t, source.ID, data)
+	var objectID string
+	if err := h.db.QueryRow(`SELECT g.data->>'object_id' FROM storage.content_groups g
+		JOIN storage.content_handles h ON h.group_id=g.id WHERE h.id=$1`, source.ID).Scan(&objectID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pause a worker between the advisory lock and its SELECT FOR UPDATE.
+	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer cancel()
+	worker, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Rollback()
+	var pid int
+	if err := worker.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM pg_advisory_xact_lock(hashtextextended($1,0))`,
+		"stuhelper-storage:object:"+objectID).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	req.ReuseFrom = source.ID
+	type result struct {
+		status storage.Status
+		err    error
+	}
+	reused := make(chan result, 1)
+	go func() {
+		st, err := h.s.Create(ctx, h.actor, "reuse", req)
+		reused <- result{st, err}
+	}()
+	for {
+		var waiting bool
+		if err := h.admin.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case r := <-reused:
+			t.Fatalf("reuse finished while the worker held the object lock: %+v", r)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if _, err := worker.ExecContext(ctx, `SELECT id FROM storage.objects WHERE id=$1 FOR UPDATE`, objectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	r := <-reused
+	if r.err != nil || r.status.ID == source.ID || r.status.ID == "" || r.status.Healthy < 1 {
+		t.Fatalf("reuse after worker commit: %+v, %v", r.status, r.err)
+	}
+	if physicalCount(t, h) != 1 || h.provider.writes != 1 {
+		t.Fatalf("reuse duplicated content: provider writes=%d", h.provider.writes)
+	}
+}
+
 func TestSharedContentIndependentReferencesAndLastRelease(t *testing.T) {
 	h := harnessFor(t)
 	for i := 0; i < 3; i++ {
