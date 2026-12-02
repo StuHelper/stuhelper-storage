@@ -533,7 +533,6 @@ func (s *Service) finishQuotaRefresh(ctx context.Context, p Principal, snapshot 
 	})
 }
 
-func isMissing(err error) bool { return errors.Is(err, ErrNotFound) }
 
 // A pre-upload hold cannot have changed provider usage. Any issued or
 // ambiguous write still fences capacity sampling.

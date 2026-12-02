@@ -163,9 +163,6 @@ func (s *Service) contentViewWith(tx Transaction, h ContentHandle, g ContentGrou
 	}
 	return out, nil
 }
-func (s *Service) contentStatus(ctx context.Context, p Principal, id string) (Status, error) {
-	return s.contentStatusAction(ctx, p, id, "storage.objects.read")
-}
 func (s *Service) contentStatusAction(ctx context.Context, p Principal, id, action string) (Status, error) {
 	if !validID(id) {
 		return Status{}, ErrInput

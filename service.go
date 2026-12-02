@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 )
@@ -995,9 +994,6 @@ func findReplica(replicas []Replica, id string) (Replica, error) {
 		}
 	}
 	return Replica{}, ErrNotFound
-}
-func sortedInstances(instances []Instance) {
-	sort.Slice(instances, func(i, j int) bool { return instances[i].ID < instances[j].ID })
 }
 func errorCode(err error) string {
 	for _, e := range []error{ErrInput, ErrDenied, ErrNotFound, ErrConflict, ErrCapacity, ErrIntegrity, ErrStale, ErrUnknown, ErrChallenge} {

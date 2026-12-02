@@ -102,7 +102,8 @@
     "STORAGE-21": [
       "operations_test.go#TestOperationsAuthorizationCapacityFailuresAndPagination",
       "operations_test.go#TestSupersededVerificationIsNotAnActionableBlockage",
-      "operations_test.go#TestOperationsReadSnapshotDoesNotBlockOrDeadlockConcurrentWrites"
+      "operations_test.go#TestOperationsReadSnapshotDoesNotBlockOrDeadlockConcurrentWrites",
+      "encryption_integration_test.go#TestRestrictedReplicaHealthUsesPhysicalBytes"
     ],
     "STORAGE-22": [
       "media_boundary_test.go#TestStableClientKeySurvivesReplayExpiryAndDeletion",
