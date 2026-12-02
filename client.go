@@ -110,10 +110,15 @@ func (c *Client) Close() { c.mu.Lock(); defer c.mu.Unlock(); c.reset() }
 
 func readResponseBody(ctx context.Context, op string, status int, r io.Reader) ([]byte, error) {
 	b, e := io.ReadAll(io.LimitReader(r, metadataLimit+1))
+	if err := ctx.Err(); err != nil {
+		return nil, &Error{Operation: op, Status: status, Kind: err}
+	}
+	// The HTTP status and response headers are authoritative for failures.
+	// Only a complete error body can supply a provider subcode.
+	if (e != nil || len(b) > metadataLimit) && !successfulStatus(status) {
+		return nil, nil
+	}
 	if e != nil {
-		if ctx.Err() != nil {
-			return nil, &Error{Operation: op, Status: status, Kind: ctx.Err()}
-		}
 		return nil, &Error{Operation: op, Status: status, Kind: ErrUnavailable}
 	}
 	if len(b) > metadataLimit {
@@ -168,12 +173,12 @@ func request(ctx context.Context, hc *http.Client, operation, method, target, co
 	return data, resp.Header, resp.Request.URL, resp.StatusCode, nil
 }
 
-func statusError(op string, status int) error {
-	return responseError(op, status, nil, nil)
+func successfulStatus(status int) bool {
+	return status >= 200 && status < 300
 }
 
 func responseError(op string, status int, headers http.Header, body []byte) error {
-	if status >= 200 && status < 300 {
+	if successfulStatus(status) {
 		return nil
 	}
 	return providerFailure(op, status, headers, body)

@@ -19,15 +19,16 @@ for (const [scenario, references] of Object.entries(manifest.scenario_tests)) {
   assert(references.length > 0);
   for (const reference of references) {
     const [file, name] = reference.split('#');
-    assert(/^[a-z_]+_test\.go$/.test(file));
+    assert(/^(?:internal\/probe\/)?[a-z_]+_test\.go$/.test(file));
     assert(/^Test[A-Za-z0-9]+$/.test(name));
     assert(fs.readFileSync(file, 'utf8').includes(`func ${name}(t *testing.T)`), `Missing test: ${reference}`);
   }
 }
-const bytes = fs.readFileSync('contracts/bhpan.openapi.json');
-const contract = JSON.parse(bytes);
 const source = read('contracts/bhpan.source.json');
-assert.equal(source.contract_sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
+assert.equal(source.path, 'contracts/bhpan.openapi.json');
+const bytes = fs.readFileSync(source.path);
+const contract = JSON.parse(bytes);
+assert.equal(source.sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
 assert.equal(source.contract_version, contract.info.version);
 assert.match(source.reference_revision, /^[0-9a-f]{40}$/);
 assert.equal(contract.openapi, '3.0.3');

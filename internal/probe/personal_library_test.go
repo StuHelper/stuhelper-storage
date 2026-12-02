@@ -25,6 +25,7 @@ func startProbeFixture(t *testing.T, libs []bhpan.Library) (*httptest.Server, *a
 	var tempDirName string
 	var currentMovedName string
 	var recycledName string
+	var recycledDirectory bool
 	var inRecycle bool
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,12 +111,13 @@ func startProbeFixture(t *testing.T, libs []bhpan.Library) (*httptest.Server, *a
 			}
 			w.WriteHeader(200)
 		case "/api/efast/v1/dir/copy":
-			writeJSON(map[string]string{"docid": "gns://personal-lib/tempdir/nested/copied_1"})
+			writeJSON(map[string]string{"docid": "gns://personal-lib/tempdir/nested/moved_1"})
 		case "/api/efast/v1/dir/move":
 			writeJSON(map[string]string{"docid": "gns://personal-lib/tempdir/moved_1"})
 		case "/api/efast/v1/file/delete":
 			mu.Lock()
-			if docID == "gns://personal-lib/tempdir" {
+			recycledDirectory = docID == "gns://personal-lib/tempdir"
+			if recycledDirectory {
 				recycledName = tempDirName
 			} else {
 				recycledName = currentMovedName
@@ -131,9 +133,17 @@ func startProbeFixture(t *testing.T, libs []bhpan.Library) (*httptest.Server, *a
 			mu.Lock()
 			name := recycledName
 			recycled := inRecycle
+			directory := recycledDirectory
 			mu.Unlock()
 			if !recycled {
 				writeJSON(map[string]any{"dirs": []any{}, "files": []any{}})
+				return
+			}
+			if directory {
+				writeJSON(map[string]any{
+					"dirs":  []any{map[string]any{"docid": "gns://personal-lib/recycle/tempdir", "name": name, "size": -1}},
+					"files": []any{},
+				})
 				return
 			}
 			writeJSON(map[string]any{

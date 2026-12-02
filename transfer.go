@@ -213,14 +213,11 @@ func (c *Client) data(ctx context.Context, op string, g grant, body io.Reader, l
 		resp.Body.Close()
 		return nil, &Error{Operation: op, Status: resp.StatusCode, Kind: ErrDestination}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if !successfulStatus(resp.StatusCode) {
 		defer resp.Body.Close()
 		body, readErr := readResponseBody(ctx, op, resp.StatusCode, resp.Body)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
 		if readErr != nil {
-			body = nil
+			return nil, readErr
 		}
 		result := providerFailure(op, resp.StatusCode, resp.Header, body)
 		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && g.headers.Get("Range") != "" {
@@ -719,10 +716,17 @@ func (c *Client) download(ctx context.Context, id, token string, jar http.Cookie
 	if err != nil {
 		return 0, err
 	}
-	resp, err := c.data(ctx, "download-data", g, nil, 0)
+	return c.downloadFull(ctx, "download", g, dst)
+}
+
+func (c *Client) downloadFull(ctx context.Context, op string, g grant, dst io.Writer) (int64, error) {
+	resp, err := c.data(ctx, op+"-data", g, nil, 0)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
-	return copyStream(ctx, "download-body", resp.StatusCode, dst, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return 0, &Error{Operation: op + "-data", Status: resp.StatusCode, Kind: ErrProtocol}
+	}
+	return copyStream(ctx, op+"-body", resp.StatusCode, dst, resp.Body)
 }

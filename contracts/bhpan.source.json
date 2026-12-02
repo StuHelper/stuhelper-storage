@@ -8,6 +8,7 @@
   "reuse": "protocol-only; no source or fixtures imported",
   "signin_asset": "https://bhpan.buaa.edu.cn/oauth2/_next/static/chunks/pages/signin-c48cff0def79ace2ad81.js",
   "signin_asset_sha256": "0f47a44f0e0e4b6c8c4b18da3c583ef1b37296b3872803da14dc796d344750a8",
-  "contract_sha256": "2bd4c3f7850a593971390c193de6488124316201f8e77c920d4fe478f627d981",
+  "path": "contracts/bhpan.openapi.json",
+  "sha256": "2bd4c3f7850a593971390c193de6488124316201f8e77c920d4fe478f627d981",
   "user_identity_reference": "https://developers.aishutech.com/napi/documents/307"
 }

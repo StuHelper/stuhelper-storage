@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 )
 
 func TestRefreshSessionLifecycle(t *testing.T) {
@@ -21,11 +22,17 @@ func TestRefreshSessionLifecycle(t *testing.T) {
 			case "unchanged":
 				fmt.Fprint(w, "ok")
 			case "busy-503":
+				w.Header().Set("Retry-After", "12")
 				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"code":42}`)
 			case "forbidden-403":
 				w.WriteHeader(http.StatusForbidden)
 			case "expired-401":
 				w.WriteHeader(http.StatusUnauthorized)
+			case "expired-truncated":
+				w.Header().Set("Content-Length", "100")
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"code":42}`)
 			case "redirect-signin":
 				http.Redirect(w, r, "/oauth2/signin?login_challenge=expired", http.StatusFound)
 			case "cleared-cookie":
@@ -90,6 +97,10 @@ func TestRefreshSessionLifecycle(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable on 503, got %v", err)
 	}
+	var failure *Error
+	if !errors.As(err, &failure) || failure.ProviderCode != 42 || failure.RetryAfter != 12*time.Second {
+		t.Fatalf("expected provider code and retry time on refresh, got %v", err)
+	}
 	if c.token != "rotated-token" {
 		t.Fatal("transient failure should not wipe active token")
 	}
@@ -110,7 +121,7 @@ func TestRefreshSessionLifecycle(t *testing.T) {
 	}
 
 	// 6. Expired session responses (401, signin redirect, cleared cookie, verify 401) clear session state.
-	for _, expiredMode := range []string{"expired-401", "redirect-signin", "cleared-cookie", "verify-401"} {
+	for _, expiredMode := range []string{"expired-401", "expired-truncated", "redirect-signin", "cleared-cookie", "verify-401"} {
 		seed("active-token")
 		mode = expiredMode
 		if err := c.RefreshSession(ctx); !errors.Is(err, ErrSession) {

@@ -122,9 +122,6 @@ func (c *Client) downloadRange(ctx context.Context, id, token string, jar http.C
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent {
-		if e := statusError("download-data", resp.StatusCode); e != nil {
-			return DownloadInfo{}, e
-		}
 		return DownloadInfo{}, &Error{Operation: "download-data", Status: resp.StatusCode, Kind: ErrProtocol}
 	}
 	expected, total, err := parseContentRange(resp.Header.Get("Content-Range"), offset, length)

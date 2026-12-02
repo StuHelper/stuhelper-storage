@@ -92,6 +92,57 @@ func TestResponseBodyInterruptionAndContextCancellation(t *testing.T) {
 	}
 }
 
+func TestMetadataFailureRetainsHTTPStatusAndRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		kind   error
+		body   func(context.CancelFunc) io.Reader
+	}{
+		{"truncated limit response", http.StatusTooManyRequests, ErrUnavailable, func(context.CancelFunc) io.Reader {
+			return &interruptedBody{prefix: []byte(`{"code":42}`), err: io.ErrUnexpectedEOF}
+		}},
+		{"oversized expiry response", http.StatusUnauthorized, ErrSession, func(context.CancelFunc) io.Reader {
+			return strings.NewReader(strings.Repeat("x", metadataLimit+1))
+		}},
+		{"truncated rejection response", http.StatusForbidden, ErrPermission, func(context.CancelFunc) io.Reader {
+			return &interruptedBody{err: io.ErrUnexpectedEOF}
+		}},
+		{"canceled while reading", http.StatusUnauthorized, context.Canceled, func(cancel context.CancelFunc) io.Reader {
+			return roundTripReader(func([]byte) (int, error) {
+				cancel()
+				return 0, context.Canceled
+			})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c, err := New(Config{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: tc.status,
+					Header:     http.Header{"Retry-After": {"30"}},
+					Body:       io.NopCloser(tc.body(cancel)),
+					Request:    r,
+				}, nil
+			})})
+			check(t, err)
+			c.token = "fixture-token"
+
+			_, err = c.Quota(ctx)
+			if !errors.Is(err, tc.kind) {
+				t.Fatalf("expected %v, got %v", tc.kind, err)
+			}
+			if tc.kind != context.Canceled {
+				var failure *Error
+				if !errors.As(err, &failure) || failure.Status != tc.status || failure.RetryAfter != 30*time.Second || failure.ProviderCode != 0 {
+					t.Fatalf("expected HTTP %d with a 30s retry and no body code, got %+v", tc.status, err)
+				}
+			}
+		})
+	}
+}
+
 type roundTripReader func([]byte) (int, error)
 
 func (f roundTripReader) Read(p []byte) (int, error) { return f(p) }

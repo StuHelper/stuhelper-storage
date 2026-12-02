@@ -348,6 +348,48 @@ func TestDownloadPreservesDestinationWriteErrors(t *testing.T) {
 	}
 }
 
+func TestCompleteDownloadsRejectPartialContentBeforeWriting(t *testing.T) {
+	var base string
+	c, s := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/efast/v1/file/osdownload":
+			reply(w, map[string]any{"authrequest": []string{"GET", base + "/content"}})
+		case "/api/efast/v1/file/batchdownload":
+			reply(w, map[string]string{"url": base + "/content"})
+		case "/content":
+			w.Header().Set("Content-Range", "bytes 0-2/6")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("abc"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	base = s.URL
+	c.token = "fixture-token"
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name     string
+		download func(io.Writer) (int64, error)
+	}{
+		{"owned file", func(dst io.Writer) (int64, error) { return c.Download(ctx, "file", dst) }},
+		{"shared file", func(dst io.Writer) (int64, error) {
+			return c.DownloadShared(ctx, SharedEntry{ID: "file", Name: "shared.bin", Size: 6, token: "share-token"}, dst)
+		}},
+		{"archive", func(dst io.Writer) (int64, error) {
+			return c.DownloadArchive(ctx, "archive", nil, []string{"file"}, dst)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dst bytes.Buffer
+			n, err := tc.download(&dst)
+			var failure *Error
+			if !errors.Is(err, ErrProtocol) || !errors.As(err, &failure) || failure.Status != http.StatusPartialContent || n != 0 || dst.Len() != 0 {
+				t.Fatalf("partial content must be rejected before writing: n=%d written=%d err=%v", n, dst.Len(), err)
+			}
+		})
+	}
+}
+
 func TestDownloadArchiveRejectsExcessiveEntries(t *testing.T) {
 	var base string
 	var calls atomic.Int32

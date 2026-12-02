@@ -17,11 +17,11 @@ func (c *Client) RefreshSession(ctx context.Context) error {
 	if !textOK(c.token) {
 		return &Error{Operation: "session-refresh", Status: 0, Kind: ErrSession}
 	}
-	_, _, final, status, err := request(ctx, c.client, "session-refresh", "GET", c.cloud+"/anyshare/oauth2/login/refreshToken", "", "", nil)
+	body, headers, final, status, err := request(ctx, c.client, "session-refresh", "GET", c.cloud+"/anyshare/oauth2/login/refreshToken", "", "", nil)
 	if err != nil {
 		return err
 	}
-	if err = statusError("session-refresh", status); err != nil {
+	if err = responseError("session-refresh", status, headers, body); err != nil {
 		if errors.Is(err, ErrSession) {
 			c.reset()
 		}

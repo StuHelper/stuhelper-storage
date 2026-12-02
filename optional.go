@@ -89,12 +89,7 @@ func (c *Client) DownloadArchive(ctx context.Context, name string, directories, 
 	if err != nil {
 		return 0, err
 	}
-	resp, err := c.data(ctx, "archive-data", g, nil, 0)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	return copyStream(ctx, "archive-body", resp.StatusCode, dst, resp.Body)
+	return c.downloadFull(ctx, "archive", g, dst)
 }
 func (c *Client) ShareHistory(ctx context.Context) ([]Share, error) {
 	var out struct {

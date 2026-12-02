@@ -55,6 +55,7 @@
     "BH-08": [
       "protocol_test.go#TestOptionalTransferOperations",
       "transfer_stream_test.go#TestDownloadArchiveRejectsExcessiveEntries",
+      "transfer_stream_test.go#TestCompleteDownloadsRejectPartialContentBeforeWriting",
       "share_security_test.go#TestSharePasswordRedactionAndValidation",
       "contract_test.go#TestAllContractOperationsAndPublicShare"
     ],
@@ -71,13 +72,21 @@
       "session_test.go#TestRefreshSessionLifecycle"
     ],
     "BH-13": [
-      "errors_test.go#TestErrorProviderCodeRetryAfterAndOperations"
+      "errors_test.go#TestErrorProviderCodeRetryAfterAndOperations",
+      "client_resilience_test.go#TestMetadataFailureRetainsHTTPStatusAndRetryAfter"
     ],
     "BH-14": [
       "upload_library_test.go#TestPersonalLibraryUploadResultAndPartGrant"
     ],
     "BH-16": [
       "share_inspect_test.go#TestParseShareURLAndInspectShare"
+    ],
+    "BH-17": [
+      "internal/probe/probe_test.go#TestProbeFullLifecycleWithOptionalCapabilities",
+      "internal/probe/probe_test.go#TestProbeLeavesUnconfirmedRecycleEntriesIntact",
+      "internal/probe/probe_test.go#TestProbeLeavesFileRestoredOutsideTemporaryDirectory",
+      "internal/probe/probe_test.go#TestProbeArchiveChecksZIPContents",
+      "internal/probe/probe_test.go#TestProbeReportsReceiptWriteFailure"
     ]
   }
 }
