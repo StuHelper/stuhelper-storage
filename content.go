@@ -286,8 +286,16 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 				h.SourceID, h.SourceObject, h.SourceGroup = r.ReuseFrom, source.ID, sourceGroup
 			}
 		}
-		for _, group := range groups {
-			if e := s.reserveGroup(ctx, tx, p, group); e != nil {
+		if len(groups) > 0 {
+			objects := make([]Object, 0, len(groups))
+			for _, group := range groups {
+				o, e := s.contentObject(ctx, tx, p, group)
+				if e != nil {
+					return nil, e
+				}
+				objects = append(objects, o)
+			}
+			if e := s.reserveMinimum(tx, objects...); e != nil {
 				return nil, e
 			}
 		}
@@ -381,14 +389,6 @@ func (s *Service) ensureContentObject(ctx context.Context, actor Principal, g Co
 		return err
 	})
 	return out, err
-}
-
-func (s *Service) reserveGroup(ctx context.Context, tx Transaction, p Principal, g ContentGroup) error {
-	o, err := s.contentObject(ctx, tx, p, g)
-	if err != nil {
-		return err
-	}
-	return s.reserveMinimum(tx, o)
 }
 
 func (s *Service) contentObject(ctx context.Context, tx Transaction, actor Principal, g ContentGroup) (Object, error) {

@@ -25,7 +25,7 @@ func healthyVerifiedReplica(r Replica, o Object, i Instance, now time.Time, veri
 	return r.State == "healthy" && r.ObjectRevision == o.Revision && r.CredentialRevision == i.CredentialRevision && !r.VerifiedAt.Before(now.Add(-verificationAge)) && i.Allows(o.Protection, now)
 }
 
-func lockCandidateInstances(tx Transaction, replicas []Replica) ([]Instance, map[string]Instance, error) {
+func lockCandidateInstances(tx Transaction, copies ...[]Replica) ([]Instance, map[string]Instance, error) {
 	candidates, err := tx.Instances(100, "")
 	if err != nil {
 		return nil, nil, err
@@ -34,8 +34,10 @@ func lockCandidateInstances(tx Transaction, replicas []Replica) ([]Instance, map
 	for _, i := range candidates {
 		ids[i.ID] = true
 	}
-	for _, r := range replicas {
-		ids[r.InstanceID] = true
+	for _, replicas := range copies {
+		for _, r := range replicas {
+			ids[r.InstanceID] = true
+		}
 	}
 	ordered := make([]string, 0, len(ids))
 	for id := range ids {
@@ -50,7 +52,26 @@ func lockCandidateInstances(tx Transaction, replicas []Replica) ([]Instance, map
 		}
 		instances[id] = i
 	}
+	for n, i := range candidates {
+		candidates[n] = instances[i.ID]
+	}
 	return candidates, instances, nil
+}
+
+func reserveReplica(tx Transaction, o Object, i *Instance, id, state string) (Replica, error) {
+	if id == "" {
+		id = newID()
+	}
+	r := Replica{
+		ID: id, ObjectID: o.ID, InstanceID: i.ID, Intent: newID(), State: state,
+		ObjectRevision: o.Revision, InstanceRevision: i.Revision, CredentialRevision: i.CredentialRevision,
+		Size: o.storedBytes(), Reserved: true,
+	}
+	i.Reserved += r.Size
+	if err := tx.SaveInstance(*i); err != nil {
+		return Replica{}, err
+	}
+	return r, tx.SaveReplica(r)
 }
 
 // plan locks the bounded candidate set in a stable order before reserving any
@@ -85,41 +106,22 @@ func (s *Service) plan(tx Transaction, o Object, maximum int) ([]Replica, error)
 	// List order is stable within each tier. Only buy COS capacity to meet
 	// the first-reference threshold, never to supply the optional third copy.
 	sort.SliceStable(candidates, func(a, b int) bool { return !candidates[a].IsFallback() && candidates[b].IsFallback() })
-	for _, candidate := range candidates {
-		if candidate.IsFallback() && count >= o.Policy.Publish {
+	for _, i := range candidates {
+		if i.IsFallback() && count >= o.Policy.Publish {
 			continue
 		}
 		if count >= o.Policy.Target || len(out) >= maximum {
 			break
 		}
-		i := instances[candidate.ID]
 		if seen.seen(i) || !i.CanWrite(o.Protection, o.storedBytes(), s.now()) {
 			continue
 		}
-		r, exists := byInstance[i.ID]
-		if exists && r.State != "deleted" {
+		previous := byInstance[i.ID]
+		if previous.ID != "" && previous.State != "deleted" {
 			continue
 		}
-		if !exists {
-			r.ID = newID()
-		}
-		r.ObjectID = o.ID
-		r.InstanceID = i.ID
-		r.Intent = newID()
-		r.Remote = Locator{}
-		r.State = "reserved"
-		r.ObjectRevision = o.Revision
-		r.InstanceRevision = i.Revision
-		r.CredentialRevision = i.CredentialRevision
-		r.Size = o.storedBytes()
-		r.Reserved = true
-		r.Accounted = false
-		r.IssuedWrite = false
-		i.Reserved += r.Size
-		if err := tx.SaveInstance(i); err != nil {
-			return nil, err
-		}
-		if err := tx.SaveReplica(r); err != nil {
+		r, err := reserveReplica(tx, o, &i, previous.ID, "reserved")
+		if err != nil {
 			return nil, err
 		}
 		seen.add(i)
@@ -532,7 +534,6 @@ func (s *Service) finishQuotaRefresh(ctx context.Context, p Principal, snapshot 
 		return tx.SaveInstance(i)
 	})
 }
-
 
 // A pre-upload hold cannot have changed provider usage. Any issued or
 // ambiguous write still fences capacity sampling.

@@ -647,7 +647,7 @@ func (s *Service) statusFromLoaded(o Object, replicas []Replica, lookup func(str
 			if e != nil {
 				return Status{}, e
 			}
-			if !i.IsFallback() && i.currentPlacementQuota(now) && i.Allows(o.Protection, now) && i.CredentialRevision == r.CredentialRevision {
+			if ordinaryReservationActive(r, o, i, now) {
 				single = false
 				break
 			}

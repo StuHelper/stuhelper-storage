@@ -235,7 +235,8 @@
       "drivers/bhpan/bhpan_test.go#TestVerifyReportsSanitizedPrecheckFailures"
     ],
     "STORAGE-INTAKE-01": [
-      "admission_policy_integration_test.go#TestAdmissionReservesThresholdAndPrefersContributions"
+      "admission_policy_integration_test.go#TestAdmissionReservesThresholdAndPrefersContributions",
+      "admission_policy_integration_test.go#TestAdmissionPlansBothProtectionStagesTogether"
     ],
     "STORAGE-CRYPT-01": [
       "encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks",
