@@ -12,6 +12,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    uses: StuHelper/stuhelper-tooling/.github/workflows/go-checks.yml@v0.1.10
+    uses: StuHelper/stuhelper-tooling/.github/workflows/go-checks.yml@v0.1.13
     with:
       name: BHpan checks
