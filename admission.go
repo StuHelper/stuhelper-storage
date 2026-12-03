@@ -7,67 +7,59 @@ import (
 	"time"
 )
 
-// reserveMinimum runs under the object's transaction. Ingest claims the first
-// held replica; its verified completion schedules the remaining held copies.
-func (s *Service) reserveMinimum(tx Transaction, o Object) error {
-	if o.State == "deleting" || o.State == "deleted" {
-		return ErrConflict
-	}
-	replicas, err := tx.Replicas(o.ID)
-	if err != nil {
-		return err
-	}
-	_, instances, err := lockCandidateInstances(tx, replicas)
-	if err != nil {
-		return err
-	}
-	seen := newIndependentSet()
-	fallback := false
-	now := s.now()
-	for _, r := range replicas {
-		i := instances[r.InstanceID]
-		if healthyVerifiedReplica(r, o, i, now, s.cfg.VerificationAge) || reservationUsable(r, o, i, now) {
-			seen.add(i)
-			fallback = fallback || i.IsFallback()
+// reserveMinimum reserves every stage against the same locked capacity ledger.
+// Ingest claims the first held replica, then schedules the remaining copies.
+func (s *Service) reserveMinimum(tx Transaction, objects ...Object) error {
+	copies := make([][]Replica, len(objects))
+	for n, o := range objects {
+		if o.State == "deleting" || o.State == "deleted" {
+			return ErrConflict
 		}
-	}
-	needed := o.Policy.Publish - len(seen)
-	if needed <= 0 {
-		return nil
-	}
-	planned, err := s.plan(tx, o, needed)
-	if err != nil {
-		return err
-	}
-	for _, r := range planned {
-		i := instances[r.InstanceID]
-		fallback = fallback || i.IsFallback()
-		seen.add(i)
-		r.State = "held"
-		if err := tx.SaveReplica(r); err != nil {
+		var err error
+		copies[n], err = tx.Replicas(o.ID)
+		if err != nil {
 			return err
 		}
 	}
-	if len(seen) >= o.Policy.Publish {
-		return nil
+	candidates, instances, err := lockCandidateInstances(tx, copies...)
+	if err != nil {
+		return err
 	}
-	if len(seen) == 1 && fallback && o.Policy.Publish == 2 {
-		for _, i := range instances {
-			if !i.IsFallback() && i.CanWrite(o.Protection, o.storedBytes(), now) {
-				return ErrCapacity
+	now := s.now()
+	stages := make([]admissionStage, len(objects))
+	for n, o := range objects {
+		stage := admissionStage{protection: o.Protection, size: o.storedBytes(), publish: o.Policy.Publish, copies: make(map[string]Replica, len(copies[n]))}
+		for _, r := range copies[n] {
+			i := instances[r.InstanceID]
+			stage.copies[i.ID] = r
+			if healthyVerifiedReplica(r, o, i, now, s.cfg.VerificationAge) || reservationUsable(r, o, i, now) {
+				stage.existing++
+				stage.existingCOS = stage.existingCOS || i.IsFallback()
+			}
+			stage.ordinaryInFlight = stage.ordinaryInFlight || ordinaryReservationActive(r, o, i, now)
+		}
+		stages[n] = stage
+	}
+	selected, intake := planAdmission(candidates, stages, now)
+	if intake.Reason != "" {
+		return intakeError(intake.Reason)
+	}
+	for n, o := range objects {
+		for _, idx := range selected[n] {
+			i := &candidates[idx]
+			if _, err := reserveReplica(tx, o, i, stages[n].copies[i.ID].ID, "held"); err != nil {
+				return err
 			}
 		}
-		return nil
 	}
-	candidates := make([]Instance, 0, len(instances))
-	for _, i := range instances {
-		candidates = append(candidates, i)
-	}
-	estimate, _ := describeStage(candidates, o.Protection, o.storedBytes(), now)
-	if estimate.Reason == ErrReplicaSpace.Error() {
-		return ErrReplicaSpace
-	}
-	return ErrReplicaShortage
+	return nil
+}
+
+// An ordinary write whose outcome is still pending blocks the one-copy COS
+// exception until the reservation is resolved.
+func ordinaryReservationActive(r Replica, o Object, i Instance, now time.Time) bool {
+	return r.Reserved && r.State != "deleted" && r.State != "cleanup" && !i.IsFallback() &&
+		i.currentPlacementQuota(now) && i.Allows(o.Protection, now) && i.CredentialRevision == r.CredentialRevision
 }
 
 func reservationUsable(r Replica, o Object, i Instance, now time.Time) bool {
@@ -158,51 +150,6 @@ func (e intakeError) Unwrap() error { return ErrCapacity }
 const ErrReplicaShortage intakeError = "storage_replica_shortage"
 const ErrReplicaSpace intakeError = "storage_replica_space"
 
-func describeStage(instances []Instance, p Protection, size int64, now time.Time) (Intake, []int) {
-	ordinary := newIndependentSet()
-	var picked []int
-	fallback := -1
-	potential := newIndependentSet()
-	hasCOS := false
-	for n, i := range instances {
-		if !i.currentPlacementQuota(now) || !i.Allows(p, now) {
-			continue
-		}
-		potential.add(i)
-		hasCOS = hasCOS || i.IsFallback()
-		if !i.CanWrite(p, size, now) {
-			continue
-		}
-		if i.IsFallback() {
-			fallback = n
-			continue
-		}
-		if !ordinary.seen(i) {
-			ordinary.add(i)
-			if len(picked) < 2 {
-				picked = append(picked, n)
-			}
-		}
-	}
-	out := Intake{Mode: "bhpan", ContributionAccounts: len(ordinary)}
-	if len(picked) >= 2 {
-		return out, picked
-	}
-	if fallback >= 0 {
-		out.Mode = "mixed"
-		if len(picked) == 0 {
-			out.Mode = "cos_only"
-		}
-		return out, append(picked, fallback)
-	}
-	out.Mode = "paused"
-	out.Reason = ErrReplicaShortage.Error()
-	if len(potential) >= 2 || hasCOS {
-		out.Reason = ErrReplicaSpace.Error()
-	}
-	return out, nil
-}
-
 // CheckPlacement estimates a new upload without claiming space. It models
 // simultaneous source and destination allocations. Create performs the locked
 // reservation and can also reuse matching verified physical content.
@@ -218,33 +165,25 @@ func (s *Service) CheckPlacement(ctx context.Context, p Principal, protections [
 			return Intake{}, err
 		}
 	}
+	if len(protections) == 2 && protections[0] == protections[1] {
+		protections = protections[:1]
+	}
+	stages := make([]admissionStage, 0, len(protections))
+	for _, protection := range protections {
+		if protection.Class == "restricted" && !s.cfg.RestrictedWrites {
+			return Intake{Mode: "paused", Reason: ErrRestrictedUnavailable.Error()}, nil
+		}
+		stages = append(stages, admissionStage{
+			protection: protection, size: storedSize(protection, size), publish: DefaultPolicy().Publish,
+		})
+	}
 	var result Intake
 	err := s.readTx(ctx, func(tx Transaction) error {
 		candidates, err := tx.Instances(100, "")
 		if err != nil {
 			return err
 		}
-		for n, protection := range protections {
-			if n > 0 && protection == protections[0] {
-				continue
-			}
-			if protection.Class == "restricted" && !s.cfg.RestrictedWrites {
-				result = Intake{Mode: "paused", Reason: ErrRestrictedUnavailable.Error()}
-				break
-			}
-			physical := storedSize(protection, size)
-			stage, selected := describeStage(candidates, protection, physical, s.now())
-			if stage.Mode == "paused" {
-				result = stage
-				break
-			}
-			if n == 0 || result.ContributionAccounts > stage.ContributionAccounts {
-				result = stage
-			}
-			for _, idx := range selected {
-				candidates[idx].Reserved += physical
-			}
-		}
+		_, result = planAdmission(candidates, stages, s.now())
 		return nil
 	})
 	return result, err
@@ -279,10 +218,11 @@ func (s *Service) schoolIntake(instances []Instance, now time.Time) []SchoolInta
 				out = append(out, SchoolIntake{Scope: scope, Class: class, Mode: "paused", Reason: ErrRestrictedUnavailable.Error()})
 				continue
 			}
-			state, _ := describeStage(instances, p, storedSize(p, 1), now)
+			oneByte := storedSize(p, 1)
+			_, state := planAdmission(instances, []admissionStage{{protection: p, size: oneByte, publish: DefaultPolicy().Publish}}, now)
 			var largest, second, cosBudget int64
 			for _, i := range instances {
-				if !i.CanWrite(p, storedSize(p, 1), now) {
+				if !i.CanWrite(p, oneByte, now) {
 					continue
 				}
 				budget := logicalBudget(p, i.writeBudget())

@@ -179,3 +179,66 @@ func TestRestrictedCiphertextPerVersionAndRotation(t *testing.T) {
 	}
 
 }
+
+func TestRestrictedReplicaHealthUsesPhysicalBytes(t *testing.T) {
+	keys, err := s.NewContentKeyring("test", map[string][]byte{"test": bytes.Repeat([]byte{42}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := harnessFor(t, func(c *s.Config) { c.RestrictedWrites = true; c.ContentKeys = keys })
+	data := []byte("restricted object")
+	logical := int64(len(data))
+	physical := logical + 16
+	for _, id := range []string{"a", "b"} {
+		item := registerContributor(t, h, id, h.actor, physical)
+		item, err = storagetest.Trust(h.ctx, h.s, h.actor, item, "school-a", []string{"restricted"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.s.CommandInstance(h.ctx, h.actor, id, "quota-before-"+id, s.InstanceCommand{Revision: item.Revision, Action: "quota", LimitBytes: &logical}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.s.ConfigureFallback(h.ctx, h.actor, s.FallbackConfig{ID: "cos", AccountDomain: "cos:fixture", Root: "replicas", Scopes: []string{"school-a"}, AlertPercent: 80, Limit: physical}); err != nil {
+		t.Fatal(err)
+	}
+	protection := s.Protection{Class: "restricted", Scope: "school-a"}
+	digest := sha256.Sum256(data)
+	obj, err := h.s.Create(h.ctx, h.actor, "restricted", s.CreateRequest{
+		Size: logical, SHA256: hex.EncodeToString(digest[:]), Protection: protection, ReserveFor: &protection,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ingest(t, obj.ID, data)
+	if _, err := h.s.Reference(h.ctx, h.actor, obj.ID, "publish", s.Reference{Module: "media", ID: "fixture"}, true); err != nil {
+		t.Fatal(err)
+	}
+	h.reconcile(t)
+	ops, err := h.s.Operations(h.ctx, h.actor, 100, "", "")
+	if err != nil || len(ops.Objects) != 1 || ops.Objects[0].ID != obj.ID || ops.Objects[0].Healthy != 1 || ops.Objects[0].Missing != 2 {
+		t.Fatal(ops, err)
+	}
+	if ops.Objects[0].Reason != "insufficient_eligible_capacity" {
+		t.Errorf("plaintext-sized space counted as usable: %+v", ops.Objects[0])
+	}
+	for _, instance := range ops.Instances {
+		if instance.ReservedBytes != 0 {
+			t.Fatalf("reconcile reserved space for a replica that does not fit: %+v", instance)
+		}
+		if instance.ID != "cos" {
+			if _, err := h.s.CommandInstance(h.ctx, h.actor, instance.ID, "quota-after-"+instance.ID, s.InstanceCommand{Revision: instance.Revision, Action: "quota", LimitBytes: &physical}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ops, err = h.s.Operations(h.ctx, h.actor, 100, "", "")
+	if err != nil || len(ops.Objects) != 1 || ops.Objects[0].Reason != "replica_shortage" {
+		t.Fatalf("exact encrypted size did not qualify: %+v %v", ops.Objects, err)
+	}
+	h.reconcile(t)
+	var reserved int64
+	if err := h.db.QueryRow(`SELECT sum((data->>'size')::bigint) FROM storage.replicas WHERE object_id = $1 AND (data->>'reserved')::boolean`, obj.ID).Scan(&reserved); err != nil || reserved != 2*physical {
+		t.Fatalf("repair did not reserve physical bytes: %d %v", reserved, err)
+	}
+}

@@ -121,7 +121,7 @@ func (s *Service) evaluateObjectHealth(o Object, copies []Replica, instances []I
 					}
 				}
 				for _, i := range instances {
-					if !i.CanWrite(o.Protection, o.Size, now) || seen.seen(i) {
+					if !i.CanWrite(o.Protection, o.storedBytes(), now) || seen.seen(i) {
 						continue
 					}
 					seen.add(i)
