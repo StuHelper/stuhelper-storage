@@ -1,6 +1,6 @@
 github.com/RaveNoX/go-jsoncommentstrip v1.0.0/go.mod h1:78ihd09MekBnJnxpICcwzCMzGrKSKYe4AqU6PDYYpjk=
-github.com/StuHelper/stuhelper-storage-bhpan v0.1.3 h1:YKFCJLoFQoo4QVRzs8X3b8gF6xesxO0ddmzpaKTK1T0=
-github.com/StuHelper/stuhelper-storage-bhpan v0.1.3/go.mod h1:JGTOe1BF8ZGE90rrqFunSJTDXbr7Pj8jOGqPSDwJq/8=
+github.com/StuHelper/stuhelper-storage-bhpan v0.0.0-20261202104550-6a87c305136c h1:g7YlSkmEUT+PJUeFrBkoa+gf0fflvpgucIkCh1qUAG0=
+github.com/StuHelper/stuhelper-storage-bhpan v0.0.0-20261202104550-6a87c305136c/go.mod h1:kRPVx4mLpbp89fxiJvKUZGC30BwK3ghXCZu+AvwXcNE=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0 h1:axGnT1gRIfimI7gJifB699GoE/oq+F2MU7Dml6nw9rQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP2+08jFMw88y4klk=
 github.com/bmatcuk/doublestar v1.1.1/go.mod h1:UD6OnuiIn0yFxxA2le/rnRU1G4RaI4UvFv1sNto9p6w=

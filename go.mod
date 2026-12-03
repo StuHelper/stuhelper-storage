@@ -3,7 +3,7 @@ module github.com/StuHelper/stuhelper-storage
 go 1.27.4
 
 require (
-	github.com/StuHelper/stuhelper-storage-bhpan v0.1.3
+	github.com/StuHelper/stuhelper-storage-bhpan v0.0.0-20261202104550-6a87c305136c
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/oapi-codegen/runtime v1.8.0
 )
