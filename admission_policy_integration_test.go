@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -123,6 +124,127 @@ func TestAdmissionReservesThresholdAndPrefersContributions(t *testing.T) {
 			}
 			if _, err = h.s.Reference(h.ctx, h.actor, state.ID, "attach", storage.Reference{Module: "media", ID: "ok"}, true); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAdmissionPlansBothProtectionStagesTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		quarantineOnly   []string
+		budgetPerAccount int64
+		cosBudget        int64
+		mode             string
+		quarantine       []string
+		public           []string
+	}{
+		{name: "reserve_dual_eligible_accounts_for_publication", quarantineOnly: []string{"c", "d"}, budgetPerAccount: 1, mode: "bhpan", quarantine: []string{"c", "d"}, public: []string{"a", "b"}},
+		{name: "overlapping_capacity_exhausted", quarantineOnly: []string{"c"}, budgetPerAccount: 1, mode: "paused"},
+		{name: "account_has_space_for_both", budgetPerAccount: 2, mode: "bhpan", quarantine: []string{"a", "b"}, public: []string{"a", "b"}},
+		{name: "both_stages_reach_threshold_with_cos", budgetPerAccount: 1, cosBudget: 2, mode: "mixed", quarantine: []string{"a", "cos"}, public: []string{"b", "cos"}},
+		{name: "only_one_stage_can_use_cos", budgetPerAccount: 1, cosBudget: 1, mode: "cos_only", quarantine: []string{"a", "b"}, public: []string{"cos"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := harnessFor(t)
+			data := []byte("two-stage upload")
+			size := int64(len(data))
+			owner := storage.ContributionOwnerDomain(h.actor)
+			policy := storage.ContributionAdmissionPolicy{
+				Rules:       []storage.ContributionAdmissionRule{},
+				Memberships: []storage.ContributionAdmissionMembership{},
+			}
+			for _, id := range append([]string{"a", "b"}, tc.quarantineOnly...) {
+				i := registerContributor(t, h, id, h.actor, tc.budgetPerAccount*size)
+				if _, err := storagetest.Trust(h.ctx, h.s, h.actor, i, "school-a", []string{"quarantine"}); err != nil {
+					t.Fatal(err)
+				}
+				if slices.Contains(tc.quarantineOnly, id) {
+					policy.Rules = append(policy.Rules, storage.ContributionAdmissionRule{
+						SubjectKind: "contributor", SubjectID: owner, InstanceID: id, Levels: []string{"quarantine"},
+					})
+				}
+			}
+			if _, err := h.s.ReplaceContributionAdmissionPolicy(h.ctx, h.actor, "quarantine-only", policy); err != nil {
+				t.Fatal(err)
+			}
+			if tc.cosBudget > 0 {
+				cfg := storage.FallbackConfig{ID: "cos", AccountDomain: "cos:fixture", Root: "replicas", Scopes: []string{"school-a"}, AlertPercent: 80, Limit: tc.cosBudget * size}
+				if err := h.s.ConfigureFallback(h.ctx, h.actor, cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			quarantine := storage.Protection{Class: "quarantine", Scope: "school-a"}
+			public := storage.Protection{Class: "public", Scope: "school-a", Public: true}
+			digest := sha256.Sum256(data)
+			placement, err := h.s.CheckPlacement(h.ctx, h.actor, []storage.Protection{quarantine, public}, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := storage.CreateRequest{ClientKey: "upload", Deduplicate: true, Size: size, SHA256: hex.EncodeToString(digest[:]), Protection: quarantine, ReserveFor: &public}
+			created, err := h.s.Create(h.ctx, h.actor, "upload", req)
+			if tc.mode == "paused" {
+				if placement.Mode != "paused" || placement.Reason != storage.ErrReplicaSpace.Error() || !errors.Is(err, storage.ErrReplicaSpace) {
+					t.Fatalf("two stages exceeded shared capacity: preflight=%+v create=%v", placement, err)
+				}
+				var objects, groups int
+				if err := h.db.QueryRow("SELECT (SELECT count(*) FROM storage.objects), (SELECT count(*) FROM storage.content_groups)").Scan(&objects, &groups); err != nil || objects != 0 || groups != 0 {
+					t.Fatalf("failed create left %d objects and %d groups: %v", objects, groups, err)
+				}
+				instances, err := h.s.Instances(h.ctx, h.actor, 100, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, i := range instances {
+					if i.Reserved != 0 {
+						t.Fatalf("failed create left bytes reserved on %s: %d", i.ID, i.Reserved)
+					}
+				}
+				return
+			}
+			if placement.Mode != tc.mode || err != nil {
+				t.Fatalf("valid joint plan refused: preflight=%+v create=%v", placement, err)
+			}
+			replayed, err := h.s.Create(h.ctx, h.actor, "upload", req)
+			if err != nil || replayed.ID != created.ID {
+				t.Fatalf("idempotent create changed receipt: %q then %q, %v", created.ID, replayed.ID, err)
+			}
+			rows, err := h.db.Query(`SELECT o.data->'protection'->>'class', r.instance_id, r.data->>'state', (r.data->>'size')::bigint
+FROM storage.replicas r JOIN storage.objects o ON o.id = r.object_id ORDER BY r.instance_id`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			got := map[string][]string{}
+			for rows.Next() {
+				var class, instance, state string
+				var reserved int64
+				if err := rows.Scan(&class, &instance, &state, &reserved); err != nil {
+					t.Fatal(err)
+				}
+				if state != "held" || reserved != size {
+					t.Fatalf("unexpected reservation on %s: state=%s size=%d", instance, state, reserved)
+				}
+				got[class] = append(got[class], instance)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got["public"], tc.public) || !slices.Equal(got["quarantine"], tc.quarantine) {
+				t.Fatalf("wrong instances reserved for each stage: %v", got)
+			}
+			wantReserved := map[string]int64{}
+			for _, id := range append(slices.Clone(tc.public), tc.quarantine...) {
+				wantReserved[id] += size
+			}
+			instances, err := h.s.Instances(h.ctx, h.actor, 100, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, inst := range instances {
+				if inst.Reserved != wantReserved[inst.ID] {
+					t.Fatalf("wrong reservation on %s: %d, want %d", inst.ID, inst.Reserved, wantReserved[inst.ID])
+				}
 			}
 		})
 	}
