@@ -209,7 +209,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason. */
+        /** @description Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically. */
         post: operations["writeOffUnknownReplica"];
         delete?: never;
         options?: never;
@@ -420,6 +420,40 @@ export interface paths {
          * @description Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
          */
         put: operations["replaceContributionAdmissionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/contribution-admission-policy/owner-domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy. */
+        post: operations["resolveContributionAdmissionOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/contribution-admission-policy/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection. */
+        get: operations["listContributionAdmissionInstances"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -718,7 +752,6 @@ export interface components {
             object_revision: number;
             /** Format: int64 */
             instance_revision: number;
-            reason: string;
         };
         ReplicaWriteOffResult: {
             instance: components["schemas"]["InstanceHealth"];
@@ -888,6 +921,13 @@ export interface components {
             role_ids: string[];
             group_ids: string[];
         };
+        AdmissionUser: {
+            issuer: string;
+            subject: string;
+        };
+        AdmissionOwner: {
+            owner_domain: string;
+        };
         /** @description Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply. */
         ContributionAdmissionPolicy: {
             /** Format: int64 */
@@ -931,6 +971,15 @@ export interface components {
             /** Format: int64 */
             max_file_bytes: number;
             reason?: string;
+        };
+        AdmissionInstance: {
+            id: string;
+            adapter: string;
+            state: string;
+        };
+        AdmissionInstancePage: {
+            items: components["schemas"]["AdmissionInstance"][];
+            next_cursor: string;
         };
     };
     responses: never;
@@ -3756,6 +3805,125 @@ export interface operations {
             };
             /** @description Stable sanitized error */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolveContributionAdmissionOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdmissionUser"];
+            };
+        };
+        responses: {
+            /** @description Pseudonymous storage contributor handle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionOwner"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContributionAdmissionInstances: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current instance candidates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionInstancePage"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

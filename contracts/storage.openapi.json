@@ -2031,7 +2031,7 @@
     "/api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff": {
       "post": {
         "operationId": "writeOffUnknownReplica",
-        "description": "Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.",
+        "description": "Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.",
         "security": [
           {
             "bearerAuth": []
@@ -3763,6 +3763,161 @@
         }
       }
     },
+    "/api/v1/storage/contribution-admission-policy/owner-domain": {
+      "post": {
+        "operationId": "resolveContributionAdmissionOwner",
+        "description": "Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdmissionUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pseudonymous storage contributor handle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionOwner"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage/contribution-admission-policy/instances": {
+      "get": {
+        "operationId": "listContributionAdmissionInstances",
+        "description": "List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current instance candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionInstancePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/storage/instances/{id}/trust-consent": {
       "get": {
         "operationId": "getOwnStorageTrustConsent",
@@ -4865,8 +5020,7 @@
         "additionalProperties": false,
         "required": [
           "object_revision",
-          "instance_revision",
-          "reason"
+          "instance_revision"
         ],
         "properties": {
           "object_revision": {
@@ -4878,11 +5032,6 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
           }
         }
       },
@@ -5487,6 +5636,39 @@
           "group_ids"
         ]
       },
+      "AdmissionUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issuer",
+          "subject"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "AdmissionOwner": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner_domain"
+        ],
+        "properties": {
+          "owner_domain": {
+            "type": "string",
+            "pattern": "^owner:[0-9a-f]{64}$"
+          }
+        }
+      },
       "ContributionAdmissionPolicy": {
         "type": "object",
         "additionalProperties": false,
@@ -5670,6 +5852,46 @@
             "minimum": 0
           },
           "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "AdmissionInstance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "adapter",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "AdmissionInstancePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AdmissionInstance"
+            }
+          },
+          "next_cursor": {
             "type": "string"
           }
         }

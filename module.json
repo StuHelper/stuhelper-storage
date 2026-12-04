@@ -223,6 +223,7 @@
     ],
     "STORAGE-43": [
       "admission_policy_test.go#TestAdmissionPolicySelectorsAndDefault",
+      "operations_b03_test.go#TestContributionAdmissionSelectorsHonorCurrentAuthorization",
       "admission_policy_integration_test.go#TestContributionTrustRequiresOwnerConsentAndAdministration",
       "admission_policy_integration_test.go#TestContributionAdmissionNarrowingRepairsVerifiedReplicas"
     ],

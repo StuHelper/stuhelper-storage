@@ -3,9 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
-	"unicode"
 )
 
 type InstanceCommand struct {
@@ -220,18 +218,12 @@ func (s *Service) RetryJob(ctx context.Context, p Principal, objectID, jobID, ke
 }
 
 type ReplicaWriteOff struct {
-	ObjectRevision   int64  `json:"object_revision"`
-	InstanceRevision int64  `json:"instance_revision"`
-	Reason           string `json:"reason"`
+	ObjectRevision   int64 `json:"object_revision"`
+	InstanceRevision int64 `json:"instance_revision"`
 }
 type ReplicaWriteOffResult struct {
 	Instance InstanceHealth `json:"instance"`
 	Object   Status         `json:"object"`
-}
-
-func validVerificationReason(reason string) bool {
-	trimmed := strings.TrimSpace(reason)
-	return trimmed != "" && len(reason) <= 512 && !strings.ContainsFunc(reason, unicode.IsControl)
 }
 
 // WriteOffUnknownReplica releases frozen capacity on an ambiguous unknown-begin
@@ -239,7 +231,7 @@ func validVerificationReason(reason string) bool {
 // no remote object was created in the isolated directory.
 func (s *Service) WriteOffUnknownReplica(ctx context.Context, p Principal, objectID, replicaID, key string, input ReplicaWriteOff) (ReplicaWriteOffResult, error) {
 	var out ReplicaWriteOffResult
-	if !validID(objectID) || !validID(replicaID) || input.ObjectRevision < 1 || input.InstanceRevision < 1 || !validVerificationReason(input.Reason) {
+	if !validID(objectID) || !validID(replicaID) || input.ObjectRevision < 1 || input.InstanceRevision < 1 {
 		return out, ErrInput
 	}
 	var object Object
@@ -398,7 +390,7 @@ func (s *Service) WriteOffUnknownReplica(ctx context.Context, p Principal, objec
 				}
 			}
 		}
-		if err := tx.Event(Event{ID: newID(), Type: "storage.replica.writeoff", ObjectID: object.ID, Revision: object.Revision, Time: s.now(), Actor: p, Reason: strings.TrimSpace(input.Reason), AuditResult: "success", AuditSchool: object.Protection.Scope, TraceParent: TraceParentFromContext(ctx), SchoolID: eventSchoolID(object.Protection)}); err != nil {
+		if err := tx.Event(Event{ID: newID(), Type: "storage.replica.writeoff", ObjectID: object.ID, Revision: object.Revision, Time: s.now(), Actor: p, AuditResult: "success", AuditSchool: object.Protection.Scope, TraceParent: TraceParentFromContext(ctx), SchoolID: eventSchoolID(object.Protection)}); err != nil {
 			return nil, err
 		}
 		st, err := s.status(tx, object)
