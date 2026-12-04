@@ -40,6 +40,7 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy", false, h.admissionPolicy)
 	h.mount(mux, "PUT /api/v1/storage/contribution-admission-policy", false, h.replaceAdmissionPolicy)
 	h.mount(mux, "POST /api/v1/storage/contribution-admission-policy/owner-domain", false, h.resolveAdmissionOwner)
+	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy/instances", false, h.admissionInstances)
 	h.mount(mux, "GET /api/v1/storage/contributions", false, func(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 		n := 25
 		if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -101,6 +102,19 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 
 func (h *handler) admissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 	return h.s.ContributionAdmissionPolicy(r.Context(), p)
+}
+
+func (h *handler) admissionInstances(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	query := r.URL.Query()
+	limit := 50
+	if raw := query.Get("limit"); raw != "" {
+		var err error
+		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			return nil, storage.ErrInput
+		}
+	}
+	return h.s.AdmissionInstances(r.Context(), p, limit, query.Get("after"))
 }
 
 func (h *handler) resolveAdmissionOwner(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {

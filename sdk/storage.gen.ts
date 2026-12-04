@@ -444,6 +444,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/contribution-admission-policy/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection. */
+        get: operations["listContributionAdmissionInstances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/instances/{id}/trust-consent": {
         parameters: {
             query?: never;
@@ -954,6 +971,15 @@ export interface components {
             /** Format: int64 */
             max_file_bytes: number;
             reason?: string;
+        };
+        AdmissionInstance: {
+            id: string;
+            adapter: string;
+            state: string;
+        };
+        AdmissionInstancePage: {
+            items: components["schemas"]["AdmissionInstance"][];
+            next_cursor: string;
         };
     };
     responses: never;
@@ -3817,6 +3843,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdmissionOwner"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContributionAdmissionInstances: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current instance candidates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionInstancePage"];
                 };
             };
             /** @description Stable sanitized error */

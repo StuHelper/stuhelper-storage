@@ -148,7 +148,7 @@ Executor.Stop 先停止领取，等待在途任务到指定期限，再取消超
 
 `GET /api/v1/storage/contributions/community/summary` 要求 `storage.contributions.summary`。它从贡献者实例账本汇总申报额度、有效可用容量、占用与预占及活跃数。平台自营实例和单实例标识不在该汇总中。
 
-管理准入时，管理员先在后台搜索并选择用户。存储在当前 `storage.admissions.manage` 权限下将所选用户转换为准入策略使用的匿名归属标识，不查询存储凭据或修改策略。
+管理准入时，管理员先在后台搜索并选择用户。存储在当前 `storage.admissions.manage` 权限下将所选用户转换为准入策略使用的匿名归属标识，不查询存储凭据或修改策略。准入编辑器按管理权限分页列出实例标识、驱动和状态，选择任意实例时省略实例限制。
 
 ## 容量单位
 

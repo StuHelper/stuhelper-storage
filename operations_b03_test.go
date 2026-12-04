@@ -300,15 +300,16 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 	}
 }
 
-func TestResolveContributionAdmissionOwnerHonorsCurrentAuthorization(t *testing.T) {
+func TestContributionAdmissionSelectorsHonorCurrentAuthorization(t *testing.T) {
 	h := harnessFor(t)
 	handler, err := httpapi.New(h.s, headerPrincipalAuth{}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	user := storage.Principal{Issuer: "test-issuer", Subject: "contributor"}
-	call := func(role, body string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/storage/contribution-admission-policy/owner-domain", strings.NewReader(body))
+	created := h.instance(t, "original-candidate", "synthetic-owner", 4096)
+	call := func(role, method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v1/storage/contribution-admission-policy"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		if role != "" {
 			r.Header.Set("Authorization", "Bearer "+role)
@@ -322,7 +323,7 @@ func TestResolveContributionAdmissionOwnerHonorsCurrentAuthorization(t *testing.
 		role string
 		want int
 	}{{"", http.StatusUnauthorized}, {"reviewer", http.StatusForbidden}, {"operator", http.StatusOK}} {
-		w := call(tc.role, input)
+		w := call(tc.role, "POST", "/owner-domain", input)
 		if w.Code != tc.want {
 			t.Fatalf("%s: got %d, want %d: %s", tc.role, w.Code, tc.want, w.Body)
 		}
@@ -333,11 +334,29 @@ func TestResolveContributionAdmissionOwnerHonorsCurrentAuthorization(t *testing.
 			}
 		}
 	}
-	if w := call("operator", `{"issuer":"test-issuer","subject":""}`); w.Code != http.StatusBadRequest {
+	if w := call("operator", "POST", "/owner-domain", `{"issuer":"test-issuer","subject":""}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("accepted empty subject: %d %s", w.Code, w.Body)
 	}
+	w := call("operator", "GET", "/instances?limit=1", "")
+	var page struct {
+		Items []map[string]string `json:"items"`
+		Next  string              `json:"next_cursor"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Next != created.ID {
+		t.Fatalf("invalid instance candidates: %d %s", w.Code, w.Body)
+	}
+	item := page.Items[0]
+	if len(item) != 3 || item["id"] != created.ID || item["adapter"] != created.Adapter || item["state"] != created.State {
+		t.Fatalf("unexpected instance candidate: %v", item)
+	}
+	if w = call("operator", "GET", "/instances?limit=101", ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid candidate limit accepted: %d %s", w.Code, w.Body)
+	}
+	if w = call("reviewer", "GET", "/instances", ""); w.Code != http.StatusForbidden {
+		t.Fatalf("available without admission permission: %d %s", w.Code, w.Body)
+	}
 	h.auth.denied.Store(true)
-	if w := call("operator", input); w.Code != http.StatusForbidden {
+	if w := call("operator", "POST", "/owner-domain", input); w.Code != http.StatusForbidden {
 		t.Fatalf("available after permission withdrawal: %d %s", w.Code, w.Body)
 	}
 }

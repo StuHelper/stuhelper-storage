@@ -521,6 +521,19 @@ type Admission struct {
 	Scope     string    `json:"scope"`
 }
 
+// AdmissionInstance defines model for AdmissionInstance.
+type AdmissionInstance struct {
+	Adapter string `json:"adapter"`
+	Id      string `json:"id"`
+	State   string `json:"state"`
+}
+
+// AdmissionInstancePage defines model for AdmissionInstancePage.
+type AdmissionInstancePage struct {
+	Items      []AdmissionInstance `json:"items"`
+	NextCursor string              `json:"next_cursor"`
+}
+
 // AdmissionOwner defines model for AdmissionOwner.
 type AdmissionOwner struct {
 	OwnerDomain string `json:"owner_domain"`
@@ -1031,6 +1044,12 @@ type ReplaceContributionAdmissionPolicyParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ListContributionAdmissionInstancesParams defines parameters for ListContributionAdmissionInstances.
+type ListContributionAdmissionInstancesParams struct {
+	After *string `form:"after,omitempty" json:"after,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListContributionCandidatesParams defines parameters for ListContributionCandidates.
 type ListContributionCandidatesParams struct {
 	OwnerDomain string  `form:"owner_domain" json:"owner_domain"`
@@ -1311,6 +1330,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListContributionAdmissionInstances performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+	//
+	// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+	ListContributionAdmissionInstances(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResolveContributionAdmissionOwnerWithBody performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
 	// with any type of body and a specified content type.
@@ -1608,6 +1632,21 @@ func (c *Client) ReplaceContributionAdmissionPolicyWithBody(ctx context.Context,
 // Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 func (c *Client) ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceContributionAdmissionPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListContributionAdmissionInstances performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+//
+// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+func (c *Client) ListContributionAdmissionInstances(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListContributionAdmissionInstancesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2455,6 +2494,72 @@ func NewReplaceContributionAdmissionPolicyRequestWithBody(server string, params 
 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewListContributionAdmissionInstancesRequest constructs an http.Request for the ListContributionAdmissionInstances method
+func NewListContributionAdmissionInstancesRequest(server string, params *ListContributionAdmissionInstancesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/contribution-admission-policy/instances")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -4298,6 +4403,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicyWithResponse(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceContributionAdmissionPolicyResponse, error)
 
+	// ListContributionAdmissionInstancesWithResponse performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+	//
+	// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListContributionAdmissionInstancesWithResponse(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*ListContributionAdmissionInstancesResponse, error)
+
 	// ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -4756,6 +4868,75 @@ func (r ReplaceContributionAdmissionPolicyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReplaceContributionAdmissionPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListContributionAdmissionInstancesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AdmissionInstancePage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON200() *AdmissionInstancePage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListContributionAdmissionInstancesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListContributionAdmissionInstancesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListContributionAdmissionInstancesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListContributionAdmissionInstancesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7808,6 +7989,19 @@ func (c *ClientWithResponses) ReplaceContributionAdmissionPolicyWithResponse(ctx
 	return ParseReplaceContributionAdmissionPolicyResponse(rsp)
 }
 
+// ListContributionAdmissionInstancesWithResponse performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+//
+// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListContributionAdmissionInstancesWithResponse(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*ListContributionAdmissionInstancesResponse, error) {
+	rsp, err := c.ListContributionAdmissionInstances(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListContributionAdmissionInstancesResponse(rsp)
+}
+
 // ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -8534,6 +8728,60 @@ func ParseReplaceContributionAdmissionPolicyResponse(rsp *http.Response) (*Repla
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListContributionAdmissionInstancesResponse parses an HTTP response from a ListContributionAdmissionInstancesWithResponse call
+func ParseListContributionAdmissionInstancesResponse(rsp *http.Response) (*ListContributionAdmissionInstancesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListContributionAdmissionInstancesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AdmissionInstancePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
