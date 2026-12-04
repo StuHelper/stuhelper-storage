@@ -179,10 +179,16 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 	if dst == nil {
 		return ErrInput
 	}
-	return s.openDownload(ctx, p, id, true, func(c VerifiedContent) error {
+	return s.OpenReviewDownload(ctx, p, id, func(c VerifiedContent) error {
 		_, err := io.Copy(dst, c.Body)
 		return err
 	})
+}
+
+// OpenReviewDownload exposes verified metadata to a delivery adapter after
+// recording the review audit and rechecking the current review grant.
+func (s *Service) OpenReviewDownload(ctx context.Context, p Principal, id string, serve func(VerifiedContent) error) error {
+	return s.openDownload(ctx, p, id, true, serve)
 }
 
 // ReviewDownloadWithSize returns the verified byte size after the review audit.
@@ -190,7 +196,7 @@ func (s *Service) ReviewDownloadWithSize(ctx context.Context, p Principal, id st
 	if dst == nil {
 		return ErrInput
 	}
-	return s.openDownload(ctx, p, id, true, func(content VerifiedContent) error {
+	return s.OpenReviewDownload(ctx, p, id, func(content VerifiedContent) error {
 		if beforeWrite != nil {
 			beforeWrite(content.Size)
 		}

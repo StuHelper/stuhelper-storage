@@ -1578,6 +1578,17 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Stable sanitized error */
             503: {
                 headers: {
@@ -1748,6 +1759,17 @@ export interface operations {
             /** @description Stable sanitized error */
             413: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Read or download quota exceeded. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    /** @description Seconds until the request can be retried. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

@@ -20,17 +20,21 @@ type Authenticator interface {
 	Authenticate(*http.Request) (storage.Principal, error)
 }
 type handler struct {
-	s     *storage.Service
-	auth  Authenticator
-	limit int64
+	s             *storage.Service
+	auth          Authenticator
+	limit         int64
+	downloadGuard DownloadGuard
 }
 type endpoint func(http.ResponseWriter, *http.Request, storage.Principal) (any, error)
 
-func New(s *storage.Service, auth Authenticator, maxUpload int64) (http.Handler, error) {
-	if s == nil || maxUpload < 1 || maxUpload > 1<<30 {
+func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...DownloadGuard) (http.Handler, error) {
+	if s == nil || maxUpload < 1 || maxUpload > 1<<30 || len(guards) > 1 {
 		return nil, storage.ErrInput
 	}
-	h := &handler{s, auth, maxUpload}
+	h := &handler{s: s, auth: auth, limit: maxUpload}
+	if len(guards) == 1 {
+		h.downloadGuard = guards[0]
+	}
 	mux := http.NewServeMux()
 	h.mount(mux, "GET /api/v1/storage/operations", false, h.operations)
 	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy", false, h.admissionPolicy)
@@ -253,7 +257,7 @@ func respondError(w http.ResponseWriter, err error) {
 	for _, entry := range []struct {
 		err    error
 		status int
-	}{{storage.ErrInput, 400}, {storage.ErrChallenge, 403}, {storage.ErrDenied, 403}, {storage.ErrNotFound, 404},
+	}{{storage.ErrInput, 400}, {storage.ErrChallenge, 403}, {storage.ErrDenied, 403}, {storage.ErrNotFound, 404}, {errDownloadLimited, 429},
 		{storage.ErrConflict, 409}, {storage.ErrStale, 409}, {storage.ErrContributionLimitExceeded, 409}, {storage.ErrContributionCapacityUnavailable, 409},
 		{storage.ErrReplicaSpace, 503}, {storage.ErrReplicaShortage, 503}, {storage.ErrRestrictedUnavailable, 503}, {storage.ErrCapacity, 503}, {storage.ErrIntegrity, 409}, {storage.ErrUnknown, 503}} {
 		if errors.Is(err, entry.err) {
@@ -413,26 +417,47 @@ func (w *trackingWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 func (h *handler) download(w http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	writer := &trackingWriter{ResponseWriter: w}
-	err := h.s.OpenDownload(r.Context(), p, r.PathValue("id"), func(content storage.VerifiedContent) error {
-		writer.Header().Set("Content-Type", "application/octet-stream")
-		writer.Header().Set("Content-Disposition", "attachment")
-		writer.Header().Set("ETag", `"`+content.SHA256+`"`)
-		http.ServeContent(writer, r, "", time.Time{}, content.Body)
-		return nil
-	})
-	if err != nil && writer.started {
-		panic(http.ErrAbortHandler)
-	}
-	return nil, err
+	return h.deliverDownload(w, r, p, false)
 }
 func (h *handler) reviewDownload(w http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	writer := &trackingWriter{ResponseWriter: w}
-	err := h.s.ReviewDownloadWithSize(r.Context(), p, r.PathValue("id"), func(size int64) {
+	return h.deliverDownload(w, r, p, true)
+}
+func (h *handler) deliverDownload(w http.ResponseWriter, r *http.Request, p storage.Principal, review bool) (any, error) {
+	ctx := r.Context()
+	guard := h.downloadGuard
+	if r.Method == http.MethodHead {
+		guard = nil
+	}
+	if circuit, ok := guard.(downloadCircuit); ok {
+		if err := circuit.CheckDownloadCircuit(ctx); err != nil {
+			return nil, storage.ErrUnavailable
+		}
+	}
+	writer := &downloadWriter{trackingWriter: &trackingWriter{ResponseWriter: w}, ctx: ctx, guard: guard, actor: p}
+	open := h.s.OpenDownload
+	if review {
+		open = h.s.OpenReviewDownload
+	}
+	err := open(ctx, p, r.PathValue("id"), func(content storage.VerifiedContent) error {
+		writer.digest = content.SHA256
 		writer.Header().Set("Content-Type", "application/octet-stream")
-		writer.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		writer.Header().Set("Content-Disposition", "attachment")
-	}, writer)
+		if review {
+			writer.Header().Set("Content-Length", strconv.FormatInt(content.Size, 10))
+			writer.WriteHeader(http.StatusOK)
+			if writer.err != nil || r.Method == http.MethodHead {
+				return writer.err
+			}
+			_, err := io.Copy(writer, content.Body)
+			return err
+		}
+		writer.Header().Set("ETag", `"`+content.SHA256+`"`)
+		http.ServeContent(writer, r, "", time.Time{}, content.Body)
+		return writer.err
+	})
+	if settleErr := writer.complete(); err == nil {
+		err = settleErr
+	}
 	if err != nil && writer.started {
 		panic(http.ErrAbortHandler)
 	}

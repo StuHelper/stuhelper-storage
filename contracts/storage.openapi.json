@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Storage API",
-    "version": "0.1.3",
+    "version": "0.2.0",
     "description": "Storage service and administration API. Account enrollment requires user custody and a separate contribution. An explicitly configured private COS store can supplement the first-reference threshold."
   },
   "paths": {
@@ -986,8 +986,29 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/storage/objects/{id}/review-content": {
@@ -1090,8 +1111,29 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
       }
     },
     "/api/v1/storage/objects/{id}/references": {

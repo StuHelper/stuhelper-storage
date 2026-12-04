@@ -6663,6 +6663,11 @@ type DownloadContentResponse416Headers struct {
 	ContentRange *string
 }
 
+// DownloadContentResponse429Headers the declared response headers of an HTTP 429 response for DownloadContent
+type DownloadContentResponse429Headers struct {
+	RetryAfter *int
+}
+
 type DownloadContentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6678,6 +6683,8 @@ type DownloadContentResponse struct {
 	JSON409 *Problem
 	// JSON413 the response for an HTTP 413 `application/json` response
 	JSON413 *Problem
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *Problem
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Problem
 	// Headers200 the parsed response headers for an HTTP 200 response
@@ -6688,6 +6695,8 @@ type DownloadContentResponse struct {
 	Headers304 *DownloadContentResponse304Headers
 	// Headers416 the parsed response headers for an HTTP 416 response
 	Headers416 *DownloadContentResponse416Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *DownloadContentResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -6718,6 +6727,11 @@ func (r DownloadContentResponse) GetJSON409() *Problem {
 // GetJSON413 returns the response for an HTTP 413 `application/json` response
 func (r DownloadContentResponse) GetJSON413() *Problem {
 	return r.JSON413
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r DownloadContentResponse) GetJSON429() *Problem {
+	return r.JSON429
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -7114,6 +7128,11 @@ func (r AttachReferenceResponse) ContentType() string {
 	return ""
 }
 
+// ReviewObjectContentResponse429Headers the declared response headers of an HTTP 429 response for ReviewObjectContent
+type ReviewObjectContentResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ReviewObjectContentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7129,8 +7148,12 @@ type ReviewObjectContentResponse struct {
 	JSON409 *Problem
 	// JSON413 the response for an HTTP 413 `application/json` response
 	JSON413 *Problem
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *Problem
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Problem
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ReviewObjectContentResponse429Headers
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -7161,6 +7184,11 @@ func (r ReviewObjectContentResponse) GetJSON409() *Problem {
 // GetJSON413 returns the response for an HTTP 413 `application/json` response
 func (r ReviewObjectContentResponse) GetJSON413() *Problem {
 	return r.JSON413
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ReviewObjectContentResponse) GetJSON429() *Problem {
+	return r.JSON429
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -10038,6 +10066,13 @@ func ParseDownloadContentResponse(rsp *http.Response) (*DownloadContentResponse,
 	case rsp.StatusCode == 416:
 		break // No content-type
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10123,6 +10158,16 @@ func ParseDownloadContentResponse(rsp *http.Response) (*DownloadContentResponse,
 			headers.ContentRange = &value
 		}
 		response.Headers416 = &headers
+	case rsp.StatusCode == 429:
+		var headers DownloadContentResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -10484,6 +10529,13 @@ func ParseReviewObjectContentResponse(rsp *http.Response) (*ReviewObjectContentR
 		}
 		response.JSON413 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -10491,6 +10543,19 @@ func ParseReviewObjectContentResponse(rsp *http.Response) (*ReviewObjectContentR
 		}
 		response.JSON503 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ReviewObjectContentResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil

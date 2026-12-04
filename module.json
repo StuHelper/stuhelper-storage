@@ -248,6 +248,9 @@
     ],
     "STORAGE-45": [
       "drivers/bhpan/restore_test.go#TestManagedRootNameAndRestoreByBoundID"
+    ],
+    "GUARD-07": [
+      "download_guard_test.go#TestStorageDownloadGuardMetersContentAndRange"
     ]
   }
 }
