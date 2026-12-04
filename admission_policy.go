@@ -153,6 +153,18 @@ func (s *Service) ContributionAdmissionPolicy(ctx context.Context, p Principal) 
 	return result, err
 }
 
+// ResolveContributionAdmissionOwner keeps storage's contributor selector behind
+// the current policy-management permission.
+func (s *Service) ResolveContributionAdmissionOwner(ctx context.Context, actor, selected Principal) (string, error) {
+	if err := s.authorize(ctx, actor, "storage.admissions.manage", admissionPolicyObject, Protection{}); err != nil {
+		return "", err
+	}
+	if !selected.Valid() {
+		return "", ErrInput
+	}
+	return ContributionOwnerDomain(selected), nil
+}
+
 func (s *Service) ReplaceContributionAdmissionPolicy(ctx context.Context, p Principal, key string, policy ContributionAdmissionPolicy) (ContributionAdmissionPolicy, error) {
 	var result ContributionAdmissionPolicy
 	guard := func(Transaction) error {

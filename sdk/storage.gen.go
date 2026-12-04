@@ -521,6 +521,17 @@ type Admission struct {
 	Scope     string    `json:"scope"`
 }
 
+// AdmissionOwner defines model for AdmissionOwner.
+type AdmissionOwner struct {
+	OwnerDomain string `json:"owner_domain"`
+}
+
+// AdmissionUser defines model for AdmissionUser.
+type AdmissionUser struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
 // ContributionAdmissionMembership defines model for ContributionAdmissionMembership.
 type ContributionAdmissionMembership struct {
 	GroupIds []string `json:"group_ids"`
@@ -947,9 +958,8 @@ type Reference struct {
 
 // ReplicaWriteOff defines model for ReplicaWriteOff.
 type ReplicaWriteOff struct {
-	InstanceRevision int64  `json:"instance_revision"`
-	ObjectRevision   int64  `json:"object_revision"`
-	Reason           string `json:"reason"`
+	InstanceRevision int64 `json:"instance_revision"`
+	ObjectRevision   int64 `json:"object_revision"`
 }
 
 // ReplicaWriteOffResult defines model for ReplicaWriteOffResult.
@@ -1151,6 +1161,9 @@ type WriteOffUnknownReplicaParams struct {
 // ReplaceContributionAdmissionPolicyJSONRequestBody defines body for ReplaceContributionAdmissionPolicy for application/json ContentType.
 type ReplaceContributionAdmissionPolicyJSONRequestBody = ContributionAdmissionPolicy
 
+// ResolveContributionAdmissionOwnerJSONRequestBody defines body for ResolveContributionAdmissionOwner for application/json ContentType.
+type ResolveContributionAdmissionOwnerJSONRequestBody = AdmissionUser
+
 // ApplyContributionControlJSONRequestBody defines body for ApplyContributionControl for application/json ContentType.
 type ApplyContributionControlJSONRequestBody = ContributionControl
 
@@ -1298,6 +1311,18 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveContributionAdmissionOwnerWithBody performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwnerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveContributionAdmissionOwner performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwner(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListContributionCandidates performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
 	//
@@ -1530,13 +1555,13 @@ type ClientInterface interface {
 	// WriteOffUnknownReplicaWithBody performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithBody(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WriteOffUnknownReplica performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
@@ -1583,6 +1608,38 @@ func (c *Client) ReplaceContributionAdmissionPolicyWithBody(ctx context.Context,
 // Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 func (c *Client) ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceContributionAdmissionPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveContributionAdmissionOwnerWithBody performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *Client) ResolveContributionAdmissionOwnerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveContributionAdmissionOwnerRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveContributionAdmissionOwner performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *Client) ResolveContributionAdmissionOwner(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveContributionAdmissionOwnerRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2294,7 +2351,7 @@ func (c *Client) RetryStorageJob(ctx context.Context, objectId string, jobId str
 // WriteOffUnknownReplicaWithBody performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 // with any type of body and a specified content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequestWithBody(c.Server, objectId, replicaId, params, contentType, body)
 	if err != nil {
@@ -2310,7 +2367,7 @@ func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId st
 // WriteOffUnknownReplica performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequest(c.Server, objectId, replicaId, params, body)
 	if err != nil {
@@ -2399,6 +2456,46 @@ func NewReplaceContributionAdmissionPolicyRequestWithBody(server string, params 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
 	}
+
+	return req, nil
+}
+
+// NewResolveContributionAdmissionOwnerRequest calls the generic ResolveContributionAdmissionOwner builder with application/json body
+func NewResolveContributionAdmissionOwnerRequest(server string, body ResolveContributionAdmissionOwnerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveContributionAdmissionOwnerRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewResolveContributionAdmissionOwnerRequestWithBody constructs an http.Request for the ResolveContributionAdmissionOwner method, with any body, and a specified content type
+func NewResolveContributionAdmissionOwnerRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/contribution-admission-policy/owner-domain")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -4201,6 +4298,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicyWithResponse(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceContributionAdmissionPolicyResponse, error)
 
+	// ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResolveContributionAdmissionOwnerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error)
+
+	// ResolveContributionAdmissionOwnerWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwnerWithResponse(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error)
+
 	// ListContributionCandidatesWithResponse performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
 	//
 	// Service-only owner-scoped ledger lookup of verified paused empty contributor instances; never probes suppliers or returns custody material.
@@ -4494,7 +4605,7 @@ type ClientWithResponsesInterface interface {
 	// WriteOffUnknownReplicaWithBodyWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	WriteOffUnknownReplicaWithBodyWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
@@ -4502,7 +4613,7 @@ type ClientWithResponsesInterface interface {
 	// WriteOffUnknownReplicaWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
 }
 
@@ -4645,6 +4756,75 @@ func (r ReplaceContributionAdmissionPolicyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReplaceContributionAdmissionPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResolveContributionAdmissionOwnerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AdmissionOwner
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON200() *AdmissionOwner {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveContributionAdmissionOwnerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveContributionAdmissionOwnerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveContributionAdmissionOwnerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveContributionAdmissionOwnerResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7628,6 +7808,32 @@ func (c *ClientWithResponses) ReplaceContributionAdmissionPolicyWithResponse(ctx
 	return ParseReplaceContributionAdmissionPolicyResponse(rsp)
 }
 
+// ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveContributionAdmissionOwnerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error) {
+	rsp, err := c.ResolveContributionAdmissionOwnerWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveContributionAdmissionOwnerResponse(rsp)
+}
+
+// ResolveContributionAdmissionOwnerWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *ClientWithResponses) ResolveContributionAdmissionOwnerWithResponse(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error) {
+	rsp, err := c.ResolveContributionAdmissionOwner(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveContributionAdmissionOwnerResponse(rsp)
+}
+
 // ListContributionCandidatesWithResponse performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
 //
 // Service-only owner-scoped ledger lookup of verified paused empty contributor instances; never probes suppliers or returns custody material.
@@ -8203,7 +8409,7 @@ func (c *ClientWithResponses) RetryStorageJobWithResponse(ctx context.Context, o
 // WriteOffUnknownReplicaWithBodyWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 // with any type of body and a specified content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) WriteOffUnknownReplicaWithBodyWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error) {
@@ -8217,7 +8423,7 @@ func (c *ClientWithResponses) WriteOffUnknownReplicaWithBodyWithResponse(ctx con
 // WriteOffUnknownReplicaWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *ClientWithResponses) WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error) {
 	rsp, err := c.WriteOffUnknownReplica(ctx, objectId, replicaId, params, body, reqEditors...)
 	if err != nil {
@@ -8328,6 +8534,60 @@ func ParseReplaceContributionAdmissionPolicyResponse(rsp *http.Response) (*Repla
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveContributionAdmissionOwnerResponse parses an HTTP response from a ResolveContributionAdmissionOwnerWithResponse call
+func ParseResolveContributionAdmissionOwnerResponse(rsp *http.Response) (*ResolveContributionAdmissionOwnerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveContributionAdmissionOwnerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AdmissionOwner
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem

@@ -3,6 +3,8 @@ package storage_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/StuHelper/stuhelper-storage/storagetest"
@@ -209,7 +211,7 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 		t.Fatalf("review HTTP download failed: status=%d err=%v", reviewResp.StatusCode(), err)
 	}
 
-	// 3. Verify WriteOffUnknownReplica validation, fencing, reservation release, and audit reason persistence.
+	// 3. Verify WriteOffUnknownReplica validation, fencing, reservation release, and automatic audit.
 	replicaID := *opsResp.JSON200.Failures[0].ReplicaId
 	var i1Rev int64
 	for _, inst := range opsResp.JSON200.Instances {
@@ -220,14 +222,11 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 			}
 		}
 	}
-	// Reject control character in reason.
-	badReason, err := opClient.WriteOffUnknownReplicaWithResponse(h.ctx, unkObj.ID, replicaID, &sdk.WriteOffUnknownReplicaParams{IdempotencyKey: "bad-reason"}, sdk.ReplicaWriteOff{
-		ObjectRevision:   unkObj.Revision,
-		InstanceRevision: i1Rev,
-		Reason:           "bad\ncontrol",
-	})
-	if err != nil || badReason.StatusCode() != http.StatusBadRequest {
-		t.Fatalf("expected 400 for control-char reason, got %d", badReason.StatusCode())
+	// Reject the obsolete field even when its value would previously have been valid.
+	legacyInput := fmt.Sprintf(`{"object_revision":%d,"instance_revision":%d,"reason":"verified isolated directory"}`, unkObj.Revision, i1Rev)
+	legacy, err := opClient.WriteOffUnknownReplicaWithBodyWithResponse(h.ctx, unkObj.ID, replicaID, &sdk.WriteOffUnknownReplicaParams{IdempotencyKey: "legacy-field"}, "application/json", strings.NewReader(legacyInput))
+	if err != nil || legacy.StatusCode() != http.StatusBadRequest {
+		t.Fatalf("expected 400 for obsolete write-off field, got %+v %v", legacy, err)
 	}
 	// Reject write-off on healthy known-locator replica.
 	var readyReplicaID string
@@ -243,18 +242,15 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 	knownReject, err := opClient.WriteOffUnknownReplicaWithResponse(h.ctx, readyObj.ID, readyReplicaID, &sdk.WriteOffUnknownReplicaParams{IdempotencyKey: "known-reject"}, sdk.ReplicaWriteOff{
 		ObjectRevision:   readyObj.Revision,
 		InstanceRevision: i1Rev,
-		Reason:           "verified isolated root has file",
 	})
 	if err != nil || knownReject.StatusCode() != http.StatusConflict {
 		t.Fatalf("expected 409 for known-remote replica writeoff, got %d", knownReject.StatusCode())
 	}
 
 	// Valid operator write-off releases reserved bytes and clears blocked job.
-	reasonText := "checked isolated root stuhelper-storage; no file created"
 	woResp, err := opClient.WriteOffUnknownReplicaWithResponse(h.ctx, unkObj.ID, replicaID, &sdk.WriteOffUnknownReplicaParams{IdempotencyKey: "wo-1"}, sdk.ReplicaWriteOff{
 		ObjectRevision:   unkObj.Revision,
 		InstanceRevision: i1Rev,
-		Reason:           reasonText,
 	})
 	if err != nil || woResp.JSON200 == nil {
 		t.Fatalf("write-off failed: status=%d err=%v body=%s", woResp.StatusCode(), err, string(woResp.Body))
@@ -269,7 +265,6 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 	woReplay, err := opClient.WriteOffUnknownReplicaWithResponse(h.ctx, unkObj.ID, replicaID, &sdk.WriteOffUnknownReplicaParams{IdempotencyKey: "wo-1"}, sdk.ReplicaWriteOff{
 		ObjectRevision:   unkObj.Revision,
 		InstanceRevision: i1Rev,
-		Reason:           reasonText,
 	})
 	if err != nil || woReplay.StatusCode() != http.StatusOK || woReplay.JSON200.Instance.Revision != woResp.JSON200.Instance.Revision {
 		t.Fatalf("write-off replay failed: %+v %v", woReplay, err)
@@ -280,7 +275,7 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 		t.Fatalf("expected blocked job cleared after write-off, got %+v", afterOps.JSON200)
 	}
 
-	// Verify both review audit and write-off audit reason via public ReadAudit reader.
+	// Verify both review audit and write-off actor, action, object, result and time via the audit reader.
 	batch, err := h.repo.ReadAudit(h.ctx, auditquery.Request{
 		Scopes: []auditquery.Scope{{School: "*", Group: "*", Module: "storage"}},
 		Until:  h.clock.Now().Add(time.Hour),
@@ -289,17 +284,61 @@ func TestOperationsFilteringTotalsReviewRouteAndUnknownWriteOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sawReviewAudit, sawWriteOffReason := false, false
+	sawReviewAudit := false
+	writeOffEvents := 0
+	writeOffActor := base64.RawURLEncoding.EncodeToString([]byte(h.actor.Issuer)) + ":" + base64.RawURLEncoding.EncodeToString([]byte(h.actor.Subject))
 	for _, rec := range batch.Records {
 		if rec.Action == "storage.object.reviewed.v1" && rec.Target == reviewObj.ID && strings.Contains(rec.Actor, "cmV2aWV3ZXI") {
 			sawReviewAudit = true
 		}
-		if rec.Action == "storage.replica.writeoff.v1" && rec.Target == unkObj.ID && rec.Reason == reasonText {
-			sawWriteOffReason = true
+		if rec.Action == "storage.replica.writeoff.v1" && rec.Target == unkObj.ID && rec.Reason == "" && rec.Result == "success" && rec.Actor == writeOffActor && rec.CreatedAt.Sub(h.clock.Now()).Abs() < time.Microsecond {
+			writeOffEvents++
 		}
 	}
-	if !sawReviewAudit || !sawWriteOffReason {
-		t.Fatalf("missing audit records: review=%v writeoff=%v records=%+v", sawReviewAudit, sawWriteOffReason, batch.Records)
+	if !sawReviewAudit || writeOffEvents != 1 {
+		t.Fatalf("missing or repeated audit records: review=%v writeoffs=%d records=%+v", sawReviewAudit, writeOffEvents, batch.Records)
+	}
+}
+
+func TestResolveContributionAdmissionOwnerHonorsCurrentAuthorization(t *testing.T) {
+	h := harnessFor(t)
+	handler, err := httpapi.New(h.s, headerPrincipalAuth{}, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := storage.Principal{Issuer: "test-issuer", Subject: "contributor"}
+	call := func(role, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/storage/contribution-admission-policy/owner-domain", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		if role != "" {
+			r.Header.Set("Authorization", "Bearer "+role)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	input := `{"issuer":"test-issuer","subject":"contributor"}`
+	for _, tc := range []struct {
+		role string
+		want int
+	}{{"", http.StatusUnauthorized}, {"reviewer", http.StatusForbidden}, {"operator", http.StatusOK}} {
+		w := call(tc.role, input)
+		if w.Code != tc.want {
+			t.Fatalf("%s: got %d, want %d: %s", tc.role, w.Code, tc.want, w.Body)
+		}
+		if w.Code == http.StatusOK {
+			var result map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result) != 1 || result["owner_domain"] != storage.ContributionOwnerDomain(user) {
+				t.Fatalf("unexpected resolver result: %v, %v", result, err)
+			}
+		}
+	}
+	if w := call("operator", `{"issuer":"test-issuer","subject":""}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("accepted empty subject: %d %s", w.Code, w.Body)
+	}
+	h.auth.denied.Store(true)
+	if w := call("operator", input); w.Code != http.StatusForbidden {
+		t.Fatalf("available after permission withdrawal: %d %s", w.Code, w.Body)
 	}
 }
 
