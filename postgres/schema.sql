@@ -259,3 +259,22 @@ ALTER TABLE storage.owner_closures ADD COLUMN IF NOT EXISTS bindings_done boolea
 ALTER TABLE storage.owner_closures ADD COLUMN IF NOT EXISTS completed_at timestamptz;
 CREATE INDEX IF NOT EXISTS owner_closure_completed ON storage.owner_closures(completed_at,closure_id) WHERE completed_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS owner_closure_cancelled ON storage.owner_closures(changed_at,closure_id) WHERE cancelled;
+
+CREATE TABLE IF NOT EXISTS storage.transfer_policy_revisions (
+    revision bigint PRIMARY KEY CHECK(revision BETWEEN 1 AND 9007199254740991),
+    account_transfers integer NOT NULL CHECK(account_transfers BETWEEN 1 AND 16),
+    account_bytes_per_second bigint NOT NULL CHECK(account_bytes_per_second BETWEEN 1 AND 9007199254740991)
+);
+CREATE TABLE IF NOT EXISTS storage.account_transfer_leases (
+    id text PRIMARY KEY,
+    account_domain text NOT NULL,
+    bytes_per_second bigint NOT NULL CHECK(bytes_per_second>0),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_transfer_leases_domain ON storage.account_transfer_leases(account_domain);
+CREATE INDEX IF NOT EXISTS account_transfer_leases_expiry ON storage.account_transfer_leases(expires_at);
+CREATE TABLE IF NOT EXISTS storage.account_transfer_pacing (
+    account_domain text PRIMARY KEY,
+    next_at timestamptz NOT NULL
+);
+REVOKE ALL ON storage.transfer_policy_revisions,storage.account_transfer_leases,storage.account_transfer_pacing FROM PUBLIC;

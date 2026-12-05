@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"testing"
 	"time"
 )
@@ -29,7 +30,17 @@ type gateResolver struct{ driver Driver }
 func (r gateResolver) Resolve(context.Context, Instance) (Driver, error) { return r.driver, nil }
 func TestAccountConcurrencyDoesNotBlockOtherAccounts(t *testing.T) {
 	gate := &gateDriver{started: make(chan string, 3), release: make(chan struct{})}
-	r := &limitedResolver{inner: gateResolver{gate}, parallel: 1, global: newPacer(1024), accountRate: 1024, accounts: map[string]*accountLimit{}}
+	var slots sync.Map
+	r := &limitedResolver{inner: gateResolver{gate}, global: newPacer(1024), admit: func(ctx context.Context, domain string) (context.Context, transferPacer, func(), error) {
+		slot, _ := slots.LoadOrStore(domain, make(chan struct{}, 1))
+		inUse := slot.(chan struct{})
+		select {
+		case inUse <- struct{}{}:
+			return ctx, newPacer(1024), func() { <-inUse }, nil
+		case <-ctx.Done():
+			return nil, nil, nil, ctx.Err()
+		}
+	}}
 	a := Instance{AccountDomain: "a"}
 	b := Instance{AccountDomain: "b"}
 	first, _ := r.Resolve(context.Background(), a)

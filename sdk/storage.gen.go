@@ -1114,6 +1114,36 @@ type SchoolIntake struct {
 // SchoolIntakeMode defines model for SchoolIntake.Mode.
 type SchoolIntakeMode string
 
+// TransferPolicy defines model for TransferPolicy.
+type TransferPolicy struct {
+	// AccountBytesPerSecond Shared provider account transfer rate in bytes per second.
+	AccountBytesPerSecond int64 `json:"account_bytes_per_second"`
+
+	// AccountTransfers Maximum simultaneous transfers per provider account across Storage processes.
+	AccountTransfers int64 `json:"account_transfers"`
+
+	// Revision Current policy revision. Zero represents the unpublished deployment baseline.
+	Revision int64 `json:"revision"`
+}
+
+// TransferPolicyLimits defines model for TransferPolicyLimits.
+type TransferPolicyLimits struct {
+	// AccountBytesPerSecond Shared provider account transfer rate in bytes per second.
+	AccountBytesPerSecond int64 `json:"account_bytes_per_second"`
+
+	// AccountTransfers Maximum simultaneous transfers per provider account across Storage processes.
+	AccountTransfers int64 `json:"account_transfers"`
+
+	// MinimumBytesPerSecondPerSlot Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count.
+	MinimumBytesPerSecondPerSlot int64 `json:"minimum_bytes_per_second_per_slot"`
+}
+
+// TransferPolicyStatus defines model for TransferPolicyStatus.
+type TransferPolicyStatus struct {
+	Limits TransferPolicyLimits `json:"limits"`
+	Policy TransferPolicy       `json:"policy"`
+}
+
 // TrustConsent defines model for TrustConsent.
 type TrustConsent struct {
 	Classes    []TrustConsentClasses `json:"classes"`
@@ -1311,6 +1341,11 @@ type WriteOffUnknownReplicaParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ReplaceTransferPolicyParams defines parameters for ReplaceTransferPolicy.
+type ReplaceTransferPolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ReplaceRestrictedIntakePolicyParams defines parameters for ReplaceRestrictedIntakePolicy.
 type ReplaceRestrictedIntakePolicyParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -1375,6 +1410,9 @@ type RetryStorageJobJSONRequestBody = RetryJob
 
 // WriteOffUnknownReplicaJSONRequestBody defines body for WriteOffUnknownReplica for application/json ContentType.
 type WriteOffUnknownReplicaJSONRequestBody = ReplicaWriteOff
+
+// ReplaceTransferPolicyJSONRequestBody defines body for ReplaceTransferPolicy for application/json ContentType.
+type ReplaceTransferPolicyJSONRequestBody = TransferPolicy
 
 // ReplaceRestrictedIntakePolicyJSONRequestBody defines body for ReplaceRestrictedIntakePolicy for application/json ContentType.
 type ReplaceRestrictedIntakePolicyJSONRequestBody = RestrictedIntakePolicy
@@ -1749,6 +1787,31 @@ type ClientInterface interface {
 	//
 	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTransferPolicy Read the shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+	//
+	// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+	GetTransferPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceTransferPolicyWithBody Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithBody(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceTransferPolicy Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicy(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetRestrictedIntakePolicy Read the shared restricted storage intake policy and deployment availability
 	//
@@ -2643,6 +2706,61 @@ func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId st
 // Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequest(c.Server, objectId, replicaId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTransferPolicy Read the shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+//
+// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+func (c *Client) GetTransferPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTransferPolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceTransferPolicyWithBody Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *Client) ReplaceTransferPolicyWithBody(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceTransferPolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceTransferPolicy Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *Client) ReplaceTransferPolicy(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceTransferPolicyRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4769,6 +4887,86 @@ func NewWriteOffUnknownReplicaRequestWithBody(server string, objectId string, re
 	return req, nil
 }
 
+// NewGetTransferPolicyRequest constructs an http.Request for the GetTransferPolicy method
+func NewGetTransferPolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/operations/transfer-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceTransferPolicyRequest calls the generic ReplaceTransferPolicy builder with application/json body
+func NewReplaceTransferPolicyRequest(server string, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceTransferPolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceTransferPolicyRequestWithBody constructs an http.Request for the ReplaceTransferPolicy method, with any body, and a specified content type
+func NewReplaceTransferPolicyRequestWithBody(server string, params *ReplaceTransferPolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/operations/transfer-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewGetRestrictedIntakePolicyRequest constructs an http.Request for the GetRestrictedIntakePolicy method
 func NewGetRestrictedIntakePolicyRequest(server string) (*http.Request, error) {
 	var err error
@@ -5263,6 +5461,33 @@ type ClientWithResponsesInterface interface {
 	//
 	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
+
+	// GetTransferPolicyWithResponse Read the shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+	GetTransferPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTransferPolicyResponse, error)
+
+	// ReplaceTransferPolicyWithBodyWithResponse Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithBodyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error)
+
+	// ReplaceTransferPolicyWithResponse Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error)
 
 	// GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
 	//
@@ -8661,6 +8886,158 @@ func (r WriteOffUnknownReplicaResponse) ContentType() string {
 	return ""
 }
 
+type GetTransferPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TransferPolicyStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON200() *TransferPolicyStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTransferPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTransferPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTransferPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTransferPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReplaceTransferPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TransferPolicyStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON200() *TransferPolicyStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON413() *Problem {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceTransferPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceTransferPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceTransferPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceTransferPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetRestrictedIntakePolicyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9523,6 +9900,51 @@ func (c *ClientWithResponses) WriteOffUnknownReplicaWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseWriteOffUnknownReplicaResponse(rsp)
+}
+
+// GetTransferPolicyWithResponse Read the shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+func (c *ClientWithResponses) GetTransferPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTransferPolicyResponse, error) {
+	rsp, err := c.GetTransferPolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTransferPolicyResponse(rsp)
+}
+
+// ReplaceTransferPolicyWithBodyWithResponse Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *ClientWithResponses) ReplaceTransferPolicyWithBodyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error) {
+	rsp, err := c.ReplaceTransferPolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceTransferPolicyResponse(rsp)
+}
+
+// ReplaceTransferPolicyWithResponse Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *ClientWithResponses) ReplaceTransferPolicyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error) {
+	rsp, err := c.ReplaceTransferPolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceTransferPolicyResponse(rsp)
 }
 
 // GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
@@ -12408,6 +12830,128 @@ func ParseWriteOffUnknownReplicaResponse(rsp *http.Response) (*WriteOffUnknownRe
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTransferPolicyResponse parses an HTTP response from a GetTransferPolicyWithResponse call
+func ParseGetTransferPolicyResponse(rsp *http.Response) (*GetTransferPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTransferPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TransferPolicyStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceTransferPolicyResponse parses an HTTP response from a ReplaceTransferPolicyWithResponse call
+func ParseReplaceTransferPolicyResponse(rsp *http.Response) (*ReplaceTransferPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceTransferPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TransferPolicyStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Problem

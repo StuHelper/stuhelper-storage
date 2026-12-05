@@ -273,6 +273,9 @@
       "custody_term_policy_test.go#TestCustodyTermPolicyAppliesOnlyToNewConsent",
       "custody_term_policy_test.go#TestCustodyTermPolicyHTTPAndConcurrentPublication",
       "custody_term_policy_test.go#TestCustodyTermPolicyAppliesToOlderOperationWriters"
+    ],
+    "SP-TRANSFER-01": [
+      "transfer_policy_integration_test.go#TestSharedCloudAccountTransferPolicy"
     ]
   }
 }

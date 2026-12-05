@@ -4508,6 +4508,175 @@
           }
         }
       }
+    },
+    "/api/v1/storage/operations/transfer-policy": {
+      "get": {
+        "operationId": "getTransferPolicy",
+        "summary": "Read the shared provider account transfer policy",
+        "description": "Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPolicyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceTransferPolicy",
+        "summary": "Publish a shared provider account transfer policy",
+        "description": "Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPolicyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferPolicy"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6432,6 +6601,86 @@
             "format": "int64",
             "minimum": 3600,
             "maximum": 31622400
+          }
+        }
+      },
+      "TransferPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "account_transfers",
+          "account_bytes_per_second"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current policy revision. Zero represents the unpublished deployment baseline."
+          },
+          "account_transfers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Maximum simultaneous transfers per provider account across Storage processes."
+          },
+          "account_bytes_per_second": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Shared provider account transfer rate in bytes per second."
+          }
+        }
+      },
+      "TransferPolicyLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_transfers",
+          "account_bytes_per_second",
+          "minimum_bytes_per_second_per_slot"
+        ],
+        "properties": {
+          "account_transfers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Maximum simultaneous transfers per provider account across Storage processes."
+          },
+          "account_bytes_per_second": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Shared provider account transfer rate in bytes per second."
+          },
+          "minimum_bytes_per_second_per_slot": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count."
+          }
+        }
+      },
+      "TransferPolicyStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/TransferPolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TransferPolicyLimits"
           }
         }
       }
