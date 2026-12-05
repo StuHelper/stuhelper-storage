@@ -33,7 +33,27 @@ func NewCustody(s *custody.Service, a Authenticator) (http.Handler, error) {
 			return run(r, p)
 		})
 	}
-	mount("GET "+base+"/policy", true, func(*http.Request, storage.Principal) (any, error) { return s.Policy(), nil })
+	mount("GET "+base+"/policy", true, func(r *http.Request, _ storage.Principal) (any, error) {
+		return s.EffectivePolicy(r.Context())
+	})
+	mount("GET "+base+"/operations/policy", false, func(r *http.Request, p storage.Principal) (any, error) {
+		return s.TermPolicy(r.Context(), p)
+	})
+	mount("PUT "+base+"/operations/policy", false, func(r *http.Request, p storage.Principal) (any, error) {
+		input, err := decode[struct {
+			ExpectedRevision *int64 `json:"expected_revision"`
+			MaxTermSeconds   *int64 `json:"max_term_seconds"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		if input.ExpectedRevision == nil || input.MaxTermSeconds == nil {
+			return nil, storage.ErrInput
+		}
+		return s.SetTermPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), custody.TermPolicyUpdate{
+			ExpectedRevision: *input.ExpectedRevision, MaxTermSeconds: *input.MaxTermSeconds,
+		})
+	})
 	for _, admin := range []bool{false, true} {
 		path := base
 		if admin {

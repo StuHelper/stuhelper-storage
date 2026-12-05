@@ -279,7 +279,7 @@ func harnessFor(t *testing.T, configure ...func(*storage.Config)) *harness {
 	if _, err = admin.Exec(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='storage_test_runtime') THEN CREATE ROLE storage_test_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; END IF; END $$;
 GRANT USAGE ON SCHEMA storage TO storage_test_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO storage_test_runtime;
-REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit FROM storage_test_runtime;
+REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit, storage.custody_term_policy_revisions FROM storage_test_runtime;
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM storage_test_runtime;
 REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM storage_test_runtime;
 REVOKE UPDATE,DELETE,TRUNCATE ON storage.fallback_alert_revisions FROM storage_test_runtime;

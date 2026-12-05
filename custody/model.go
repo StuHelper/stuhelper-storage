@@ -82,6 +82,8 @@ type Operation struct {
 	Complete         bool
 }
 type Tx interface {
+	TermPolicy() (TermPolicyRevision, error)
+	AppendTermPolicy(TermPolicyRevision) error
 	Binding(string) (Binding, error)
 	OwnedBinding(storage.Principal, string) (Binding, error)
 	SaveBinding(Binding) error
@@ -144,7 +146,7 @@ func OwnerDomain(p storage.Principal) string {
 }
 func New(r Repository, a storage.Authorizer, s Store, p Provider, c Config) (*Service, error) {
 	u, e := url.Parse(c.Policy.URL)
-	if r == nil || a == nil || s == nil || p == nil || !c.Actor.Valid() || !id.MatchString(c.Policy.Version) || !digest.MatchString(c.Policy.Digest) || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || c.Policy.MaxTermSeconds < 3600 || c.Policy.MaxTermSeconds > 366*86400 || c.Timeout < time.Second || c.Timeout > time.Minute || len(c.PublicScopes) < 1 || len(c.PublicScopes) > 64 {
+	if r == nil || a == nil || s == nil || p == nil || !c.Actor.Valid() || !id.MatchString(c.Policy.Version) || !digest.MatchString(c.Policy.Digest) || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || c.Policy.MaxTermSeconds < minTermSeconds || c.Policy.MaxTermSeconds > maxTermSeconds || c.Timeout < time.Second || c.Timeout > time.Minute || len(c.PublicScopes) < 1 || len(c.PublicScopes) > 64 {
 		return nil, storage.ErrInput
 	}
 	for _, s := range c.PublicScopes {
@@ -157,6 +159,8 @@ func New(r Repository, a storage.Authorizer, s Store, p Provider, c Config) (*Se
 	}
 	return &Service{r, a, s, p, c}, nil
 }
+
+// Policy returns the legal and deployment configuration used to construct the service.
 func (s *Service) Policy() Policy { return s.cfg.Policy }
 func (s *Service) authorize(ctx context.Context, p storage.Principal, action, resource string) error {
 	if !p.Valid() || p == s.cfg.Actor {

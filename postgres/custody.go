@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
@@ -24,6 +26,21 @@ func (r *CustodyRepository) Transaction(ctx context.Context, f func(custody.Tx) 
 		return f(&custodyTx{t})
 	})
 }
+func (t *custodyTx) TermPolicy() (custody.TermPolicyRevision, error) {
+	var revision custody.TermPolicyRevision
+	err := t.tx.QueryRowContext(t.ctx, `SELECT revision,max_term_seconds FROM storage.custody_term_policy_revisions ORDER BY revision DESC LIMIT 1`).
+		Scan(&revision.Revision, &revision.MaxTermSeconds)
+	if errors.Is(err, sql.ErrNoRows) {
+		return revision, storage.ErrNotFound
+	}
+	return revision, t.safe("custody_term_policy", err)
+}
+
+func (t *custodyTx) AppendTermPolicy(revision custody.TermPolicyRevision) error {
+	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO storage.custody_term_policy_revisions(revision,max_term_seconds) VALUES($1,$2)`, revision.Revision, revision.MaxTermSeconds)
+	return t.safe("append_custody_term_policy", err)
+}
+
 func (t *custodyTx) Binding(id string) (custody.Binding, error) {
 	return read[custody.Binding](t.transaction, `SELECT data FROM storage.custody_bindings WHERE id=$1`, id)
 }

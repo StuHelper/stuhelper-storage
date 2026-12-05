@@ -21,6 +21,11 @@ CREATE INDEX IF NOT EXISTS custody_orphan_purge_after ON storage.custody_operati
 UPDATE storage.custody_operations SET completed_at=transaction_timestamp() WHERE completed_at IS NULL AND (data->>'Complete')::boolean;
 CREATE INDEX IF NOT EXISTS custody_operations_completed_at ON storage.custody_operations(completed_at) WHERE completed_at IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS storage.custody_term_policy_revisions (
+    revision bigint PRIMARY KEY CHECK (revision BETWEEN 0 AND 9007199254740991),
+    max_term_seconds bigint NOT NULL CHECK (max_term_seconds BETWEEN 3600 AND 31622400)
+);
+
 CREATE TABLE IF NOT EXISTS storage.instances (
     id text PRIMARY KEY,
     account_domain text NOT NULL UNIQUE,
