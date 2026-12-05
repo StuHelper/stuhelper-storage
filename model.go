@@ -391,6 +391,8 @@ type Transaction interface {
 	SaveContributionAdmissionPolicy(ContributionAdmissionPolicy) error
 	RestrictedIntake(lock bool) (RestrictedIntake, error)
 	UpdateRestrictedIntake(RestrictedIntake) error
+	FallbackAlertPercent(instanceID string) (int, error)
+	SaveFallbackAlert(instanceID string, revision int64, percent int) error
 	SaveInstance(Instance) error
 	DeleteRevokedInstance(string) error
 	InstanceReplicas(string) (int64, error)

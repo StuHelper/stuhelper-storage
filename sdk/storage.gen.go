@@ -266,19 +266,22 @@ func (e InstanceState) Valid() bool {
 
 // Defines values for InstanceCommandAction.
 const (
-	Drain   InstanceCommandAction = "drain"
-	Pause   InstanceCommandAction = "pause"
-	Quota   InstanceCommandAction = "quota"
-	Resume  InstanceCommandAction = "resume"
-	Revoke  InstanceCommandAction = "revoke"
-	Trust   InstanceCommandAction = "trust"
-	Untrust InstanceCommandAction = "untrust"
+	Drain         InstanceCommandAction = "drain"
+	FallbackAlert InstanceCommandAction = "fallback_alert"
+	Pause         InstanceCommandAction = "pause"
+	Quota         InstanceCommandAction = "quota"
+	Resume        InstanceCommandAction = "resume"
+	Revoke        InstanceCommandAction = "revoke"
+	Trust         InstanceCommandAction = "trust"
+	Untrust       InstanceCommandAction = "untrust"
 )
 
 // Valid indicates whether the value is a known member of the InstanceCommandAction enum.
 func (e InstanceCommandAction) Valid() bool {
 	switch e {
 	case Drain:
+		return true
+	case FallbackAlert:
 		return true
 	case Pause:
 		return true
@@ -474,6 +477,21 @@ const (
 func (e ReplaceContributionAdmissionPolicyParamsInclude) Valid() bool {
 	switch e {
 	case ReplaceContributionAdmissionPolicyParamsIncludeSubjectCatalog:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StorageOperationsParamsInclude.
+const (
+	FallbackCapacity StorageOperationsParamsInclude = "fallback_capacity"
+)
+
+// Valid indicates whether the value is a known member of the StorageOperationsParamsInclude enum.
+func (e StorageOperationsParamsInclude) Valid() bool {
+	switch e {
+	case FallbackCapacity:
 		return true
 	default:
 		return false
@@ -827,11 +845,14 @@ type InstanceOwnership string
 // InstanceState defines model for Instance.State.
 type InstanceState string
 
-// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes.
+// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged.
 type InstanceCommand struct {
-	Action     InstanceCommandAction `json:"action"`
-	LimitBytes *int64                `json:"limit_bytes,omitempty"`
-	Revision   int64                 `json:"revision"`
+	Action InstanceCommandAction `json:"action"`
+
+	// AlertPercent Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert.
+	AlertPercent *int   `json:"alert_percent,omitempty"`
+	LimitBytes   *int64 `json:"limit_bytes,omitempty"`
+	Revision     int64  `json:"revision"`
 }
 
 // InstanceCommandAction defines model for InstanceCommand.Action.
@@ -839,16 +860,22 @@ type InstanceCommandAction string
 
 // InstanceHealth defines model for InstanceHealth.
 type InstanceHealth struct {
-	AccountHint            *string   `json:"account_hint,omitempty"`
-	Adapter                *string   `json:"adapter,omitempty"`
+	AccountHint *string `json:"account_hint,omitempty"`
+	Adapter     *string `json:"adapter,omitempty"`
+
+	// AlertPercent Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+	AlertPercent           *int      `json:"alert_percent,omitempty"`
 	AuthorizationExpiresAt time.Time `json:"authorization_expires_at"`
 	AvailableBytes         int64     `json:"available_bytes"`
 
 	// CapacityWarning The separately capped fallback allocation is at or above its alert threshold.
-	CapacityWarning *bool     `json:"capacity_warning,omitempty"`
-	Id              string    `json:"id"`
-	LimitBytes      int64     `json:"limit_bytes"`
-	QuotaExpiresAt  time.Time `json:"quota_expires_at"`
+	CapacityWarning *bool `json:"capacity_warning,omitempty"`
+
+	// FallbackLimitBytes Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+	FallbackLimitBytes *int64    `json:"fallback_limit_bytes,omitempty"`
+	Id                 string    `json:"id"`
+	LimitBytes         int64     `json:"limit_bytes"`
+	QuotaExpiresAt     time.Time `json:"quota_expires_at"`
 
 	// Reason Capacity reasons are capacity_unknown when a current observation has not been recorded, capacity_read_failed when the latest quota read failed, and capacity_expired when the last successful read expired.
 	Reason        string        `json:"reason"`
@@ -1228,6 +1255,8 @@ type AttachReferenceParams struct {
 
 // StorageOperationsParams defines parameters for StorageOperations.
 type StorageOperationsParams struct {
+	// Include Request the effective COS fallback warning threshold and the denominator for its capacity warning.
+	Include       *StorageOperationsParamsInclude      `form:"include,omitempty" json:"include,omitempty"`
 	After         *string                              `form:"after,omitempty" json:"after,omitempty"`
 	Limit         *int                                 `form:"limit,omitempty" json:"limit,omitempty"`
 	FailuresAfter *string                              `form:"failures_after,omitempty" json:"failures_after,omitempty"`
@@ -1236,6 +1265,9 @@ type StorageOperationsParams struct {
 	FailureKind   *StorageOperationsParamsFailureKind  `form:"failure_kind,omitempty" json:"failure_kind,omitempty"`
 	ErrorCode     *string                              `form:"error_code,omitempty" json:"error_code,omitempty"`
 }
+
+// StorageOperationsParamsInclude defines parameters for StorageOperations.
+type StorageOperationsParamsInclude string
 
 // StorageOperationsParamsObjectFilter defines parameters for StorageOperations.
 type StorageOperationsParamsObjectFilter string
@@ -4267,6 +4299,18 @@ func NewStorageOperationsRequest(server string, params *StorageOperationsParams)
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.After != nil {
 

@@ -713,6 +713,13 @@ export interface components {
             account_hint?: string;
             /** @description The separately capped fallback allocation is at or above its alert threshold. */
             capacity_warning?: boolean;
+            /**
+             * Format: int64
+             * @description Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+             */
+            fallback_limit_bytes?: number;
+            /** @description Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity. */
+            alert_percent?: number;
         };
         ObjectHealth: {
             id: string;
@@ -781,14 +788,16 @@ export interface components {
             instance: components["schemas"]["InstanceHealth"];
             object: components["schemas"]["ObjectStatus"];
         };
-        /** @description Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. */
+        /** @description Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged. */
         InstanceCommand: {
             /** Format: int64 */
             revision: number;
             /** @enum {string} */
-            action: "pause" | "resume" | "drain" | "revoke" | "quota" | "trust" | "untrust";
+            action: "pause" | "resume" | "drain" | "revoke" | "quota" | "trust" | "untrust" | "fallback_alert";
             /** Format: int64 */
             limit_bytes?: number;
+            /** @description Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert. */
+            alert_percent?: number;
         };
         /** @description Only blocked jobs with unchanged object, instance, credentials and intent can be retried. Reuses the original remote write identity; unknown writes remain subject to reconciliation. */
         RetryJob: {
@@ -2252,6 +2261,8 @@ export interface operations {
     storageOperations: {
         parameters: {
             query?: {
+                /** @description Request the effective COS fallback warning threshold and the denominator for its capacity warning. */
+                include?: "fallback_capacity";
                 after?: string;
                 limit?: number;
                 failures_after?: string;

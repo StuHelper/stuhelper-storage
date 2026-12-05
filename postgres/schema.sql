@@ -26,6 +26,35 @@ CREATE TABLE IF NOT EXISTS storage.instances (
     account_domain text NOT NULL UNIQUE,
     data jsonb NOT NULL
 );
+CREATE TABLE IF NOT EXISTS storage.fallback_alert_revisions (
+    instance_id text NOT NULL REFERENCES storage.instances(id),
+    revision bigint NOT NULL CHECK (revision > 0),
+    alert_percent integer NOT NULL CHECK (alert_percent BETWEEN 1 AND 100),
+    PRIMARY KEY (instance_id, revision)
+);
+-- Earlier hosts replace the instance JSON without reading operating revisions.
+-- Keep their budget readers on the effective projection even before grants are synchronized.
+CREATE OR REPLACE FUNCTION storage.apply_fallback_alert_projection() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    percent integer;
+BEGIN
+    SELECT alert_percent INTO percent FROM storage.fallback_alert_revisions
+    WHERE instance_id=NEW.id ORDER BY revision DESC LIMIT 1;
+    IF FOUND THEN
+        NEW.data := jsonb_set(NEW.data,'{alert_percent}',to_jsonb(percent));
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION storage.apply_fallback_alert_projection() FROM PUBLIC;
+DROP TRIGGER IF EXISTS instance_fallback_alert ON storage.instances;
+CREATE TRIGGER instance_fallback_alert BEFORE UPDATE OF data ON storage.instances
+FOR EACH ROW WHEN (
+    NEW.data->>'adapter'='cos' AND NEW.data->>'ownership'='fallback'
+    AND NEW.data->'alert_percent' IS DISTINCT FROM OLD.data->'alert_percent'
+)
+EXECUTE FUNCTION storage.apply_fallback_alert_projection();
 CREATE TABLE IF NOT EXISTS storage.contribution_admission_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
     data jsonb NOT NULL

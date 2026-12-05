@@ -19,7 +19,7 @@ type FallbackConfig struct {
 }
 
 // ConfigureFallback registers exactly one private COS budget. Reopening the
-// host does not resume a paused or revoked instance or reset its byte ledger.
+// host preserves runtime alert overrides, instance state and its byte ledger.
 func (s *Service) ConfigureFallback(ctx context.Context, actor Principal, c FallbackConfig) error {
 	if !validID(c.ID) || !validID(c.AccountDomain) || c.Root == "" || c.Limit < 1 || c.Limit > 1<<53-1 ||
 		c.AlertPercent < 1 || c.AlertPercent > 100 || len(c.Scopes) == 0 || !validIDList(c.Scopes, 32) {
@@ -40,6 +40,7 @@ func (s *Service) ConfigureFallback(ctx context.Context, actor Principal, c Fall
 		if err := tx.Lock("instance-registry"); err != nil {
 			return err
 		}
+		percent := c.AlertPercent
 		i, err := tx.Instance(c.ID)
 		if errors.Is(err, ErrNotFound) {
 			items, e := tx.Instances(100, "")
@@ -63,14 +64,19 @@ func (s *Service) ConfigureFallback(ctx context.Context, actor Principal, c Fall
 			if !i.IsFallback() || i.AccountDomain != c.AccountDomain || i.Root != c.Root || i.Used+i.Reserved > c.Limit {
 				return ErrConflict
 			}
-			if i.FallbackLimit == c.Limit && i.AlertPercent == c.AlertPercent && slices.Equal(i.Admissions, admissions) {
+			if override, err := tx.FallbackAlertPercent(i.ID); err == nil {
+				percent = override
+			} else if !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if i.FallbackLimit == c.Limit && i.AlertPercent == percent && slices.Equal(i.Admissions, admissions) {
 				return nil
 			}
 			if i.Limit == i.FallbackLimit || i.Limit > c.Limit {
 				i.Limit = c.Limit
 			}
 		}
-		i.Admissions, i.FallbackLimit, i.AlertPercent, i.ProviderFree = admissions, c.Limit, c.AlertPercent, c.Limit
+		i.Admissions, i.FallbackLimit, i.AlertPercent, i.ProviderFree = admissions, c.Limit, percent, c.Limit
 		i.Revision++
 		if err := tx.SaveInstance(i); err != nil {
 			return err

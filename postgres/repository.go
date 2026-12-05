@@ -209,6 +209,35 @@ func (t *transaction) SaveContributionAdmissionPolicy(policy storage.Contributio
 func (t *transaction) Instances(limit int, after string) ([]storage.Instance, error) {
 	return t.instances(`SELECT `+readInstance+` FROM storage.instances WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
 }
+func (t *transaction) FallbackAlertPercent(id string) (int, error) {
+	var percent int
+	err := t.tx.QueryRowContext(t.ctx, `SELECT alert_percent FROM storage.fallback_alert_revisions WHERE instance_id=$1 ORDER BY revision DESC LIMIT 1`, id).Scan(&percent)
+	return percent, t.safe("read_fallback_alert", err)
+}
+
+func (t *transaction) SaveFallbackAlert(id string, revision int64, percent int) error {
+	// The caller holds the instance row lock. Both the immutable revision and
+	// the legacy projection become visible together on commit.
+	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO storage.fallback_alert_revisions(instance_id,revision,alert_percent) VALUES($1,$2,$3)`, id, revision, percent)
+	if err != nil {
+		return t.safe("append_fallback_alert", err)
+	}
+	result, err := t.tx.ExecContext(t.ctx, `UPDATE storage.instances
+ SET data=jsonb_set(jsonb_set(data,'{alert_percent}',to_jsonb($3::integer)),'{revision}',to_jsonb($2::bigint))
+ WHERE id=$1 AND data->>'adapter'='cos' AND data->>'ownership'='fallback'`, id, revision, percent)
+	if err != nil {
+		return t.safe("project_fallback_alert", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return t.safe("project_fallback_alert", err)
+	}
+	if count != 1 {
+		return storage.ErrConflict
+	}
+	return nil
+}
+
 func (t *transaction) SaveInstance(v storage.Instance) error {
 	row := instanceRecord{Instance: v, QuotaObservation: v.QuotaObservation}
 	return t.save(`INSERT INTO storage.instances(id,account_domain,data) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET account_domain=excluded.account_domain,data=excluded.data`, row, v.ID, v.AccountDomain)

@@ -112,7 +112,10 @@
     "STORAGE-23": [
       "operations_commands_test.go#TestOperatorInstanceCommandsFenceReplayAndPreserveCustody",
       "operations_commands_test.go#TestOperatorCommandHTTPContract",
-      "operations_commands_test.go#TestOperatorCommandCannotBypassContributorConsent"
+      "operations_commands_test.go#TestOperatorCommandCannotBypassContributorConsent",
+      "fallback_alert_test.go#TestStorageFallbackAlertHTTPAuthorizationAndReplay",
+      "fallback_alert_test.go#TestStorageFallbackAlertSurvivesLegacyWorkerWriter",
+      "fallback_alert_test.go#TestStorageFallbackAlertSerializesAndRollsBackWithAudit"
     ],
     "STORAGE-24": [
       "operations_commands_test.go#TestOperatorRetryPreservesUnknownWriteAndIsIdempotent",

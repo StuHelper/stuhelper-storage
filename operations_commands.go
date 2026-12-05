@@ -7,23 +7,28 @@ import (
 )
 
 type InstanceCommand struct {
-	Revision   int64  `json:"revision"`
-	Action     string `json:"action"`
-	LimitBytes *int64 `json:"limit_bytes,omitempty"`
+	Revision     int64  `json:"revision"`
+	Action       string `json:"action"`
+	LimitBytes   *int64 `json:"limit_bytes,omitempty"`
+	AlertPercent *int   `json:"alert_percent,omitempty"`
 }
 
 // CommandInstance deliberately cannot change identity, credentials, admissions
 // or authorization deadlines. Restoring revoked custody requires fresh evidence.
 func (s *Service) CommandInstance(ctx context.Context, p Principal, id, key string, command InstanceCommand) (InstanceHealth, error) {
 	var out InstanceHealth
-	if !validID(id) || command.Revision < 1 || (command.Action == "quota") != (command.LimitBytes != nil) {
+	if !validID(id) || command.Revision < 1 || (command.Action == "quota") != (command.LimitBytes != nil) ||
+		(command.Action == "fallback_alert") != (command.AlertPercent != nil) {
 		return out, ErrInput
 	}
 	if command.LimitBytes != nil && (*command.LimitBytes < 0 || *command.LimitBytes > 1<<60) {
 		return out, ErrInput
 	}
+	if command.AlertPercent != nil && (*command.AlertPercent < 1 || *command.AlertPercent > 100) {
+		return out, ErrInput
+	}
 	switch command.Action {
-	case "pause", "resume", "drain", "revoke", "quota", "trust", "untrust":
+	case "pause", "resume", "drain", "revoke", "quota", "trust", "untrust", "fallback_alert":
 	default:
 		return out, ErrInput
 	}
@@ -88,6 +93,11 @@ func (s *Service) CommandInstance(ctx context.Context, p Principal, id, key stri
 				return nil, ErrConflict
 			}
 			i.State, i.Authorized = "revoked", false
+		case "fallback_alert":
+			if !i.IsFallback() {
+				return nil, ErrDenied
+			}
+			i.AlertPercent = *command.AlertPercent
 		case "quota":
 			if i.IsFallback() && *command.LimitBytes > i.FallbackLimit {
 				return nil, ErrDenied
@@ -107,7 +117,12 @@ func (s *Service) CommandInstance(ctx context.Context, p Principal, id, key stri
 		if err = authorize(tx); err != nil {
 			return nil, err
 		}
-		if err = tx.SaveInstance(i); err != nil {
+		if command.Action == "fallback_alert" {
+			err = tx.SaveFallbackAlert(i.ID, i.Revision, i.AlertPercent)
+		} else {
+			err = tx.SaveInstance(i)
+		}
+		if err != nil {
 			return nil, err
 		}
 		if err = s.emit(ctx, tx, p, "storage.instance."+command.Action, i.ID, i.Revision); err != nil {

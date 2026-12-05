@@ -154,7 +154,16 @@ func (h *handler) commandInstance(_ http.ResponseWriter, r *http.Request, p stor
 	if err != nil {
 		return nil, err
 	}
-	return h.s.CommandInstance(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), command)
+	result, err := h.s.CommandInstance(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), command)
+	if command.Action != "fallback_alert" {
+		omitFallbackAlert(&result)
+	}
+	return result, err
+}
+
+func omitFallbackAlert(instance *storage.InstanceHealth) {
+	instance.FallbackLimitBytes = 0
+	instance.AlertPercent = 0
 }
 func (h *handler) retryJob(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 	input, err := decode[sdk.RetryJob](r)
@@ -184,7 +193,11 @@ func (h *handler) operations(_ http.ResponseWriter, r *http.Request, p storage.P
 		}
 	}
 	q := r.URL.Query()
-	return h.s.QueryOperations(r.Context(), p, storage.OperationsQuery{
+	includes, includeAlert := q["include"]
+	if includeAlert && (len(includes) != 1 || includes[0] != "fallback_capacity") {
+		return nil, storage.ErrInput
+	}
+	result, err := h.s.QueryOperations(r.Context(), p, storage.OperationsQuery{
 		Limit:         limit,
 		After:         q.Get("after"),
 		FailuresAfter: q.Get("failures_after"),
@@ -193,6 +206,12 @@ func (h *handler) operations(_ http.ResponseWriter, r *http.Request, p storage.P
 		FailureKind:   q.Get("failure_kind"),
 		ErrorCode:     q.Get("error_code"),
 	})
+	if !includeAlert {
+		for index := range result.Instances {
+			omitFallbackAlert(&result.Instances[index])
+		}
+	}
+	return result, err
 }
 
 type routeOptions struct {
