@@ -521,6 +521,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/operations/transfer-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the shared provider account transfer policy
+         * @description Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+         */
+        get: operations["getTransferPolicy"];
+        /**
+         * Publish a shared provider account transfer policy
+         * @description Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+         */
+        put: operations["replaceTransferPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1074,6 +1098,44 @@ export interface components {
             expected_revision: number;
             /** Format: int64 */
             max_term_seconds: number;
+        };
+        TransferPolicy: {
+            /**
+             * Format: int64
+             * @description Current policy revision. Zero represents the unpublished deployment baseline.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description Maximum simultaneous transfers per provider account across Storage processes.
+             */
+            account_transfers: number;
+            /**
+             * Format: int64
+             * @description Shared provider account transfer rate in bytes per second.
+             */
+            account_bytes_per_second: number;
+        };
+        TransferPolicyLimits: {
+            /**
+             * Format: int64
+             * @description Maximum simultaneous transfers per provider account across Storage processes.
+             */
+            account_transfers: number;
+            /**
+             * Format: int64
+             * @description Shared provider account transfer rate in bytes per second.
+             */
+            account_bytes_per_second: number;
+            /**
+             * Format: int64
+             * @description Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count.
+             */
+            minimum_bytes_per_second_per_slot: number;
+        };
+        TransferPolicyStatus: {
+            policy: components["schemas"]["TransferPolicy"];
+            limits: components["schemas"]["TransferPolicyLimits"];
         };
     };
     responses: never;
@@ -4473,6 +4535,142 @@ export interface operations {
                 };
             };
             /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTransferPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferPolicyStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceTransferPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferPolicy"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferPolicyStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
             503: {
                 headers: {
                     [name: string]: unknown;

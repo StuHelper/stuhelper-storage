@@ -149,8 +149,9 @@ func New(repo Repository, auth Authorizer, resolver Resolver, verifier Verifier,
 	stopCtx, cancel := context.WithCancel(context.Background())
 	bandwidth := newPacer(cfg.BytesPerSecond)
 	accountHints, _ := resolver.(AccountHintSource)
-	resolver = &limitedResolver{inner: resolver, parallel: cfg.AccountTransfers, global: bandwidth, accountRate: cfg.AccountBytesPerSecond, accounts: map[string]*accountLimit{}}
-	return &Service{repo: repo, auth: auth, resolver: resolver, accountHints: accountHints, verifier: verifier, cfg: cfg, now: clock, slots: make(chan struct{}, cfg.ParallelTransfers), staging: staging, stopCtx: stopCtx, cancel: cancel, closed: make(chan struct{}), bandwidth: bandwidth}, nil
+	service := &Service{repo: repo, auth: auth, accountHints: accountHints, verifier: verifier, cfg: cfg, now: clock, slots: make(chan struct{}, cfg.ParallelTransfers), staging: staging, stopCtx: stopCtx, cancel: cancel, closed: make(chan struct{}), bandwidth: bandwidth}
+	service.resolver = &limitedResolver{inner: resolver, global: bandwidth, admit: service.accountTransfer}
+	return service, nil
 }
 func (s *Service) authorize(ctx context.Context, p Principal, action, id string, protection Protection) error {
 	if s.stopCtx.Err() != nil {

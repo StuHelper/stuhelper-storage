@@ -37,6 +37,9 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
  AND has_table_privilege(current_user,'storage.custody_term_policy_revisions','SELECT')
  AND has_table_privilege(current_user,'storage.custody_term_policy_revisions','INSERT')
  AND NOT has_table_privilege(current_user,'storage.custody_term_policy_revisions','UPDATE,DELETE,TRUNCATE')
+ AND has_table_privilege(current_user,'storage.transfer_policy_revisions','SELECT')
+ AND has_table_privilege(current_user,'storage.transfer_policy_revisions','INSERT')
+ AND NOT has_table_privilege(current_user,'storage.transfer_policy_revisions','UPDATE,DELETE,TRUNCATE')
  AND NOT has_function_privilege(current_user,'storage.enforce_custody_term_policy()','EXECUTE')
  AND NOT has_function_privilege(current_user,'storage.apply_fallback_alert_projection()','EXECUTE')`).Scan(&allowed)
 	if err != nil {
@@ -45,10 +48,13 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	if !allowed {
 		return storage.ErrDenied
 	}
-	for _, table := range []string{"content_groups", "content_handles", "custody_bindings", "custody_operations", "instances", "contribution_admission_policy", "objects", "replicas", "jobs", "idempotency", "outbox", "event_streams", "audit"} {
+	for _, table := range []string{"content_groups", "content_handles", "custody_bindings", "custody_operations", "instances", "contribution_admission_policy", "objects", "replicas", "jobs", "idempotency", "outbox", "event_streams", "audit", "account_transfer_leases", "account_transfer_pacing"} {
 		privileges := "SELECT,INSERT,UPDATE,DELETE"
 		if table == "audit" {
 			privileges = "SELECT,INSERT"
+		}
+		if table == "account_transfer_pacing" {
+			privileges = "SELECT,INSERT,UPDATE"
 		}
 		// has_table_privilege with a list means ANY privilege, so test each.
 		for _, privilege := range strings.Split(privileges, ",") {

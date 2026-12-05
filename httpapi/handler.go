@@ -37,6 +37,8 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	}
 	mux := http.NewServeMux()
 	h.mount(mux, "GET /api/v1/storage/operations", false, h.operations)
+	h.mount(mux, "GET /api/v1/storage/operations/transfer-policy", false, h.transferPolicy)
+	h.mount(mux, "PUT /api/v1/storage/operations/transfer-policy", false, h.replaceTransferPolicy)
 	h.mount(mux, "GET /api/v1/storage/restricted-intake-policy", false, h.restrictedIntake)
 	h.mount(mux, "PUT /api/v1/storage/restricted-intake-policy", false, h.replaceRestrictedIntake)
 	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy", false, h.admissionPolicy)
@@ -104,6 +106,33 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 
 func (h *handler) restrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 	return h.s.RestrictedIntake(r.Context(), p)
+}
+
+func (h *handler) transferPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, storage.ErrInput
+	}
+	return h.s.TransferPolicy(r.Context(), p)
+}
+
+func (h *handler) replaceTransferPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	if r.URL.RawQuery != "" || len(r.Header.Values("Idempotency-Key")) != 1 {
+		return nil, storage.ErrInput
+	}
+	in, err := decode[struct {
+		Revision              *int64 `json:"revision"`
+		AccountTransfers      int    `json:"account_transfers"`
+		AccountBytesPerSecond int64  `json:"account_bytes_per_second"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	if in.Revision == nil {
+		return nil, storage.ErrInput
+	}
+	return h.s.ReplaceTransferPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), storage.TransferPolicy{
+		Revision: *in.Revision, AccountTransfers: in.AccountTransfers, AccountBytesPerSecond: in.AccountBytesPerSecond,
+	})
 }
 
 func (h *handler) replaceRestrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
