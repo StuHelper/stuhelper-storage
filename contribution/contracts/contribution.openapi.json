@@ -1,0 +1,2323 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StuHelper storage contribution",
+    "version": "0.2.1"
+  },
+  "paths": {
+    "/api/v1/storage-contributions/policy": {
+      "get": {
+        "operationId": "getContributionPolicy",
+        "description": "getContributionPolicy",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/storage-contributions/statistics": {
+      "get": {
+        "operationId": "getContributionStatistics",
+        "description": "Includes existing contributions even if the registration limit is lowered. Only aggregate consented capacity; available capacity requires fresh authorization and quota facts. No account identifiers or profiles.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Statistics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/storage-contributions": {
+      "post": {
+        "operationId": "createContribution",
+        "description": "Bind a previously verified, paused, empty contributor instance belonging to the current principal. Exact current terms consent required. Never accepts supplier credentials. Returns pending until storage acknowledges. Check current permission and the retained idempotency result before storage lookup. Missing and inaccessible storage instances return 404. A current provider quota result must cover the declared contribution plus personal reserve and the storage instance safety margin.",
+        "responses": {
+          "202": {
+            "description": "Accepted; inspect state for actual effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contribution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or contribution limit exceeds provider capacity (limit_exceeds_provider_capacity).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict, or provider capacity unavailable (provider_capacity_unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listContributions",
+        "description": "Lists contributions for the current authorized owner, including the associated provider quota reading.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})?$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/storage-contributions/{id}": {
+      "get": {
+        "operationId": "getContribution",
+        "description": "Current owner and permission required. Returns private provider quota data. Expired observations never contribute available bytes.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerContribution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$",
+              "not": {
+                "enum": [
+                  "policy",
+                  "statistics",
+                  "options",
+                  "operations"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/storage-contributions/{id}/commands": {
+      "post": {
+        "operationId": "commandContribution",
+        "description": "Edit revision precondition required. pause/resume/exit/revoke/retry carry no conditions or consent. configure may update limits, the private display_label, or both. Updating limits preserves the existing until. configure and renew verify current provider quota when they increase the declared contribution or reduce the personal reserve. A label-only configure may omit conditions. renew requires complete conditions and exact current consent. reopen reactivates a cleanly exited contribution with complete conditions and exact current consent, reusing its permanent binding ID and validating the limit against current provider quota. Exit is irreversible until exited and completion requires no recorded replicas, used bytes or reservations. Storage control changes enter pending until acknowledged. A label-only edit preserves the current state and storage control revision. Retry preserves desired state.",
+        "responses": {
+          "202": {
+            "description": "Accepted; inspect state for actual effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contribution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or the new contribution limit exceeds provider capacity (limit_exceeds_provider_capacity).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict, or provider capacity unavailable for the requested change (provider_capacity_unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$",
+              "not": {
+                "enum": [
+                  "policy",
+                  "statistics",
+                  "options",
+                  "operations"
+                ]
+              }
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage-contributions/options": {
+      "get": {
+        "operationId": "listContributionOptions",
+        "description": "Current owner only. Returns provider quota readings and capacity-based contribution limits for verified, paused and unbound storage instances. Pagination excludes existing bindings and disabled adapters before applying the page size.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Candidates"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})?$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/storage-contributions/operations": {
+      "get": {
+        "operationId": "listContributionOperations",
+        "description": "Dedicated current administrator read permission required. Pagination includes only records in the current administrator read scope. No identity or custody fields.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})?$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "active",
+                "paused",
+                "exiting",
+                "blocked",
+                "exited",
+                "revoked"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "consent_expired",
+                "observation_stale",
+                "storage_unavailable",
+                "authorization_required",
+                "storage_conflict",
+                "binding_unavailable",
+                "cleanup_unconfirmed",
+                "storage_writes_disabled",
+                "capacity_unknown",
+                "capacity_read_failed",
+                "capacity_expired",
+                "limit_exceeds_provider_capacity",
+                "exit_overdue"
+              ],
+              "x-enum-varnames": [
+                "consent_expired",
+                "observation_stale",
+                "storage_unavailable",
+                "authorization_required",
+                "storage_conflict",
+                "binding_unavailable",
+                "cleanup_unconfirmed",
+                "storage_writes_disabled",
+                "capacity_unknown",
+                "capacity_read_failed",
+                "capacity_expired",
+                "ProviderCapacityLimitExceeded",
+                "exit_overdue"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "adapter",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/storage-contributions/operations/{id}/retry": {
+      "post": {
+        "operationId": "retryContributionOperation",
+        "description": "Administrator retry permission required. Requeues only a blocked contribution using its existing desired state and user conditions; does not extend consent or authorization. Expected revision and idempotency key required.",
+        "responses": {
+          "202": {
+            "description": "Accepted; inspect state for actual effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contribution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$",
+              "not": {
+                "enum": [
+                  "policy",
+                  "statistics",
+                  "options",
+                  "operations"
+                ]
+              }
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage-contributions/operations/metrics": {
+      "get": {
+        "operationId": "getContributionMetrics",
+        "description": "Administrator operations read permission required. Sanitized state, reason and scheduler counts.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision, binding or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/storage-contributions/admin/policy": {
+      "get": {
+        "operationId": "getContributionAdminPolicy",
+        "description": "Reads the current contribution settings and registered adapter choices. Requires the platform-wide contributions.policy.manage capability. Revision zero is seeded from deployment configuration.",
+        "responses": {
+          "200": {
+            "description": "Current policy revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unavailable adapter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current policy permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Opt in to the renewal notice setting. The default response omits it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "renewal_notice"
+              ]
+            }
+          }
+        ]
+      },
+      "put": {
+        "operationId": "setContributionAdminPolicy",
+        "description": "Updates the contribution settings under the given revision. Requires platform-wide contributions.policy.manage and records the action and actor automatically. Existing commitments and computed exit deadlines are retained. Omit renewal_notice_seconds to keep the current notice period. The response includes the value when the request sets it.",
+        "responses": {
+          "200": {
+            "description": "Saved policy revision or original idempotent receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRevision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unavailable adapter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current policy permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyUpdate"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail_code": {
+            "type": "string",
+            "enum": [
+              "revision_conflict",
+              "idempotency_mismatch",
+              "owner_quota_exceeded",
+              "registry_full",
+              "already_bound",
+              "instance_not_eligible",
+              "limit_below_occupied",
+              "invalid_state_transition",
+              "terms_version_mismatch",
+              "limit_out_of_range",
+              "term_out_of_range",
+              "limit_exceeds_provider_capacity",
+              "provider_capacity_unavailable"
+            ],
+            "description": "limit_exceeds_provider_capacity: the declared limit exceeds the usable provider quota after personal reserve and safety margin (400). provider_capacity_unavailable: no current provider quota result is available to validate the request (409)."
+          },
+          "min_required_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 70368744177664
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "Conditions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 70368744177664
+          },
+          "personal_reserve": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 70368744177664
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "limit_bytes",
+          "personal_reserve",
+          "until"
+        ]
+      },
+      "Consent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "accepted",
+          "version",
+          "digest"
+        ]
+      },
+      "Terms": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "version",
+          "digest",
+          "url"
+        ]
+      },
+      "Policy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "terms": {
+            "$ref": "#/components/schemas/Terms"
+          },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "min_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exit_target_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_per_owner": {
+            "type": "integer"
+          },
+          "observation_max_age_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "renewal_notice_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "terms",
+          "adapters",
+          "min_bytes",
+          "max_bytes",
+          "min_term_seconds",
+          "max_term_seconds",
+          "exit_target_seconds",
+          "max_per_owner",
+          "observation_max_age_seconds",
+          "renewal_notice_seconds"
+        ]
+      },
+      "CreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "display_label": {
+            "type": "string",
+            "description": "Optional private note shown only to the owner. The server removes control characters and trims leading and trailing whitespace, then validates a maximum of 32 Unicode characters. Raw input must fit in 256 UTF-8 bytes."
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/Consent"
+          }
+        },
+        "required": [
+          "instance_id",
+          "conditions",
+          "consent"
+        ]
+      },
+      "CommandRequest": {
+        "type": "object",
+        "description": "Conditions are required for renew, reopen, and configure without display_label. Omit conditions for a label-only configure to preserve existing conditions.",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Current contribution edit revision."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "resume",
+              "exit",
+              "revoke",
+              "configure",
+              "renew",
+              "retry",
+              "reopen"
+            ]
+          },
+          "display_label": {
+            "type": "string",
+            "description": "Optional private note for configure only. The server removes control characters and trims leading and trailing whitespace, then validates a maximum of 32 Unicode characters. Raw input must fit in 256 UTF-8 bytes. An empty string clears the note. Omit to keep the current note."
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/Consent"
+          }
+        },
+        "required": [
+          "revision",
+          "action"
+        ]
+      },
+      "Observation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Time of the last successful provider quota read. Null when a successful read has not been recorded."
+          },
+          "authorization_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "quota_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorized": {
+            "type": "boolean"
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "remaining_replicas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "observed_at",
+          "authorization_expires_at",
+          "quota_expires_at",
+          "authorized",
+          "used_bytes",
+          "reserved_bytes",
+          "available_bytes",
+          "remaining_replicas"
+        ]
+      },
+      "Contribution": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "account_hint": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 128,
+            "description": "Available to the owner and authorized administrators. Masked identifier from the bound provider account. For BHpan, replace each middle character of a login name of five or more characters with an asterisk, preserving the first two and last two. For shorter names, show asterisks followed by the last character (including a leading asterisk for a one-character login). Omitted when the account fact is unavailable."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Edit revision checked by mutations, including private label changes."
+          },
+          "control_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Storage control revision of the currently requested conditions and desired state."
+          },
+          "applied_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Latest storage control revision confirmed by storage, or zero before the first confirmation."
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "exiting",
+              "revoked"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "paused",
+              "exiting",
+              "blocked",
+              "exited",
+              "revoked"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Current reason, or an empty string. capacity_unknown means a current quota sample has not been recorded. capacity_read_failed means the latest provider quota read failed. capacity_expired means the last successful read expired. limit_exceeds_provider_capacity means the quota recheck during application found a lower provider ceiling than the accepted request requires."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "consent_expiring_soon",
+                "authorization_expiring_soon"
+              ]
+            }
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/Terms"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_target_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_label": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Private note visible to the owner. Omitted when unset or cleared."
+          },
+          "exit_initial_replicas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exit_initial_used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "observation": {
+            "$ref": "#/components/schemas/Observation"
+          },
+          "verified_active_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verified_available_byte_hours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verified_used_byte_hours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "job_state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "blocked",
+              "complete"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_attempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "adapter",
+          "revision",
+          "control_revision",
+          "applied_revision",
+          "desired_state",
+          "state",
+          "reason",
+          "conditions",
+          "consent",
+          "accepted_at",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contribution"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "Statistics": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "declared_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "available_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reserved_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "contributions": {
+            "type": "integer"
+          },
+          "fresh_observations": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "partial"
+            ]
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "declared_bytes",
+          "available_bytes",
+          "used_bytes",
+          "reserved_bytes",
+          "contributions",
+          "fresh_observations",
+          "status",
+          "generated_at"
+        ]
+      },
+      "Candidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "adapter",
+          "available_bytes",
+          "authorization_expires_at",
+          "provider_capacity",
+          "safety_margin_bytes",
+          "max_contributable_bytes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "account_hint": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 128,
+            "description": "Available only to the owner. Masked identifier from the bound provider account. For BHpan, replace each middle character of a login name of five or more characters with an asterisk, preserving the first two and last two. For shorter names, show asterisks followed by the last character (including a leading asterisk for a one-character login). Omitted when the account fact is unavailable."
+          },
+          "available_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "authorization_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider_capacity": {
+            "$ref": "#/components/schemas/ProviderCapacity"
+          },
+          "safety_margin_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Safety margin on the storage instance, in bytes. The default at custody registration is zero."
+          },
+          "max_contributable_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Capacity-based contribution ceiling with zero personal reserve: max(0, remaining_bytes - safety_margin_bytes). Subtract the requested personal reserve, floor at zero and apply the contribution policy maximum. Null when the provider reading is unavailable."
+          },
+          "quota_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Expiration of the ledger quota observation."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Current reason, or an empty string. capacity_unknown means a current quota sample has not been recorded. capacity_read_failed means the latest provider quota read failed. capacity_expired means the last successful read expired."
+          }
+        }
+      },
+      "Candidates": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "RetryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Current contribution edit revision."
+          }
+        }
+      },
+      "MetricsSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "by_state",
+          "by_reason",
+          "by_job_state",
+          "exit_overdue",
+          "cleanup_unconfirmed",
+          "generated_at"
+        ],
+        "properties": {
+          "by_state": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "by_reason": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "by_job_state": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "exit_overdue": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cleanup_unconfirmed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProviderCapacity": {
+        "type": "object",
+        "description": "Provider quota for the account owned by the current principal. The three byte counts are all null when the reading is unavailable.",
+        "additionalProperties": false,
+        "required": [
+          "total_bytes",
+          "used_bytes",
+          "remaining_bytes",
+          "observed_at",
+          "status"
+        ],
+        "properties": {
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Total bytes allocated by the provider. Null when unavailable."
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Bytes used across the provider account. Null when unavailable."
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Provider quota remaining before StuHelper reserves or safety margin. Null when unavailable."
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Time of the last successful quota read. Null when a successful read has not been recorded."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_read",
+              "read_failed",
+              "expired"
+            ],
+            "description": "available: a current quota reading is available. not_read: no reading is recorded. read_failed: the latest refresh failed. expired: the last reading has expired."
+          },
+          "recovery": {
+            "type": "string",
+            "enum": [
+              "waiting_retry",
+              "waiting_scan",
+              "credentials_required"
+            ],
+            "description": "Recovery of a failed read for this account. Absent for a healthy sample."
+          }
+        }
+      },
+      "OwnerContribution": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "account_hint": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 128,
+            "description": "Available to the owner. Masked identifier from the bound provider account. For BHpan, replace each middle character of a login name of five or more characters with an asterisk, preserving the first two and last two. For shorter names, show asterisks followed by the last character (including a leading asterisk for a one-character login). Omitted when the account fact is unavailable."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Edit revision checked by mutations, including private label changes."
+          },
+          "control_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Storage control revision of the currently requested conditions and desired state."
+          },
+          "applied_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Latest storage control revision confirmed by storage, or zero before the first confirmation."
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "exiting",
+              "revoked"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "paused",
+              "exiting",
+              "blocked",
+              "exited",
+              "revoked"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Current reason, or an empty string. capacity_unknown means a current quota sample has not been recorded. capacity_read_failed means the latest provider quota read failed. capacity_expired means the last successful read expired. limit_exceeds_provider_capacity means the quota recheck during application found a lower provider ceiling than the accepted request requires."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "consent_expiring_soon",
+                "authorization_expiring_soon"
+              ],
+              "x-enum-varnames": [
+                "OwnerConsentExpiringSoon",
+                "OwnerAuthorizationExpiringSoon"
+              ]
+            }
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/Terms"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exit_target_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_label": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Private note visible to the owner. Omitted when unset or cleared."
+          },
+          "exit_initial_replicas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exit_initial_used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "observation": {
+            "$ref": "#/components/schemas/Observation"
+          },
+          "verified_active_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verified_available_byte_hours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verified_used_byte_hours": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "job_state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "blocked",
+              "complete"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_attempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider_capacity": {
+            "$ref": "#/components/schemas/ProviderCapacity"
+          }
+        },
+        "required": [
+          "id",
+          "adapter",
+          "revision",
+          "control_revision",
+          "applied_revision",
+          "desired_state",
+          "state",
+          "reason",
+          "conditions",
+          "consent",
+          "accepted_at",
+          "created_at",
+          "updated_at",
+          "provider_capacity"
+        ],
+        "description": "Contribution visible to the current owner with private provider quota data."
+      },
+      "OwnerPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerContribution"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PolicyControls": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "adapters": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "Registered adapters enabled for future admissions. An empty list pauses new admissions.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+            }
+          },
+          "min_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 70368744177664
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 70368744177664
+          },
+          "min_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 31622400
+          },
+          "max_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 31622400
+          },
+          "exit_target_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 31622400
+          },
+          "max_per_owner": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "renewal_notice_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 31622400,
+            "description": "Lead time for the owner’s consent and custody renewal reminders, in seconds. Omission keeps the current value."
+          }
+        },
+        "required": [
+          "adapters",
+          "min_bytes",
+          "max_bytes",
+          "min_term_seconds",
+          "max_term_seconds",
+          "exit_target_seconds",
+          "max_per_owner"
+        ]
+      },
+      "PolicyRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "settings": {
+            "$ref": "#/components/schemas/PolicyControls"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ]
+      },
+      "PolicyUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "settings": {
+            "$ref": "#/components/schemas/PolicyControls"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "settings"
+        ]
+      },
+      "AdminPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/PolicyRevision"
+          },
+          "registered_adapters": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "Deployment-registered adapter options.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+            }
+          },
+          "max_per_owner_ceiling": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Upper limit from registry and activation budgets."
+          }
+        },
+        "required": [
+          "current",
+          "registered_adapters",
+          "max_per_owner_ceiling"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

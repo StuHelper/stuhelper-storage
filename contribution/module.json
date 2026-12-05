@@ -1,0 +1,101 @@
+{
+  "id": "storage-contribution",
+  "implementation": "library",
+  "interface_version": 1,
+  "required": [
+    "storage"
+  ],
+  "optional": [
+    "billing"
+  ],
+  "specifications": [
+    "docs/spec/contribution.md"
+  ],
+  "scenario_tests": {
+    "CONTRIB-01": [
+      "integration_test.go#TestConsentOwnershipAndConcurrentIdempotency",
+      "create_replay_test.go#TestCreateValidatesAndReplaysBeforeStorage"
+    ],
+    "CONTRIB-02": [
+      "integration_test.go#TestPauseRenewExitAndActualReplicaCleanup",
+      "view_statistics_test.go#TestExitOverdueDynamicViewAndExpiredQuota"
+    ],
+    "CONTRIB-03": [
+      "integration_test.go#TestLostResponseAndLateWorkerCannotUndoPause",
+      "worker_reconciliation_test.go#TestStaleStorageRevisionRetriesBeforeBlocking",
+      "worker_reconciliation_test.go#TestSynchronizeTimeoutRecordsReasonAndBackoffWithoutShutdownAbort"
+    ],
+    "CONTRIB-04": [
+      "integration_test.go#TestExpiryStatisticsAndPermanentBinding",
+      "historical_binding_test.go#TestHistoricalAdoptionReceiptSurvivesUpgradeAndBindingWrites",
+      "view_statistics_test.go#TestRevokeExcludesCleanRecordAndTracksUnconfirmedCleanup",
+      "view_statistics_test.go#TestViewDynamicReasonsClockSkewAndExitOverdue",
+      "worker_reconciliation_test.go#TestExitCompletesWhenCustodyAuthorizationAlreadyExpired",
+      "worker_reconciliation_test.go#TestSweepSkipsUnexpiredRowLocksAndPrunesReplayBacklog"
+    ],
+    "CONTRIB-05": [
+      "integration_test.go#TestBoundedRetriesRevokeAndDatabaseIsolation",
+      "outbox_runtime_test.go#TestRuntimePrivilegeIsolationChecks",
+      "outbox_runtime_test.go#TestHistoricalOutboxPreservesDeliveryStateAndOrder",
+      "worker_reconciliation_test.go#TestHeartbeatPollOnlyAuditsMaterialChanges",
+      "integration_test.go#TestClosureWaitsForConfirmedRevocationOfOnlyTheRequestedOwner"
+    ],
+    "CONTRIB-06": [
+      "http_test.go#TestHTTPGeneratedSDKAndPrivateDataBoundary"
+    ],
+    "CONTRIB-07": [
+      "operations_test.go#TestOwnedOptionsAndAdministratorRetryPreserveConsent",
+      "operations_scope_test.go#TestOperationsPagesWithinCurrentSchoolScope",
+      "operations_scope_test.go#TestLegacyOperationsAuthorizationRechecksBeforeReturn",
+      "options_pagination_test.go#TestHistoryDoesNotHideBoundCandidatesOrCurrentTotals",
+      "options_pagination_test.go#TestPaginationAfterRegistrationLimitReduction",
+      "options_pagination_test.go#TestOptionsContinueAfterFilteredProviderPage"
+    ],
+    "CONTRIB-13": [
+      "scheduler_test.go#TestWorkerSchedulerBoundaryCasesAndRuntimePrivilegeChecks"
+    ],
+    "CONTRIB-10": [
+      "errors_test.go#TestStructuredErrorDetailCodesAndOccupiedFloor"
+    ],
+    "CONTRIB-12": [
+      "label_exit_progress_test.go#TestDisplayLabelPrivacyAndExitInitialBaseline",
+      "label_exit_progress_test.go#TestPrivateLabelEditPreservesActiveCapacityAndStorageJob",
+      "label_exit_progress_test.go#TestPrivateLabelEditDoesNotSupersedeRunningStorageWork",
+      "label_exit_progress_test.go#TestControlRevisionMigrationPreservesActiveBindingAndIdempotentReplay"
+    ],
+    "CONTRIB-14": [
+      "usage_fraction_test.go#TestVerifiedUsageRetainsFractionalSamples",
+      "statistics_usage_test.go#TestStatisticsAfterMutationDoesNotJoinPreviousScan",
+      "statistics_usage_test.go#TestStatisticsSingleflightCacheAndVerifiedByteHours"
+    ],
+    "CONTRIB-09": [
+      "warnings_events_test.go#TestOwnerWarningsDoNotEnqueueUnconsumedEvents",
+      "warnings_events_test.go#TestOwnerAuthorizationWarningAndLifecycleAuditTrace"
+    ],
+    "CONTRIB-11": [
+      "operations_metrics_test.go#TestOperationsFilteringJobProgressAndMetricsSnapshot"
+    ],
+    "CONTRIB-15": [
+      "audit_test.go#TestLegacyAuditProjectionAndLargeActiveSnapshot",
+      "audit_test.go#TestStructuredAuditDeniedAttemptsAndSnapshotPagination"
+    ],
+    "CONTRIB-08": [
+      "reopen_test.go#TestExitedContributionReleasesActiveQuotaAndReopensSameBinding"
+    ],
+    "CONTRIB-17": [
+      "http_test.go#TestHTTPGeneratedSDKAndPrivateDataBoundary"
+    ],
+    "CONTRIB-18": [
+      "capacity_test.go#TestProviderCapacityAdmissionAndPrivacy",
+      "capacity_test.go#TestProviderCapacityFailedRefreshExpiryAndRecovery",
+      "capacity_test.go#TestContributionExpansionRejectsInvalidCapacityBeforeRecording",
+      "capacity_test.go#TestProviderQuotaDropBeforeApplyDoesNotOpenWrites",
+      "usage_fraction_test.go#TestLegacyPollTimestampIsNotReportedAsProviderReadTime"
+    ],
+    "CONTRIB-19": [
+      "policy_settings_test.go#TestContributionAdminPolicyAuthorizationAndRevision",
+      "policy_settings_test.go#TestContributionAdminPolicyPersistsAcrossServicesWithoutRewritingCommitments",
+      "warnings_events_test.go#TestContributionRenewalNoticeFollowsPublishedPolicy"
+    ]
+  }
+}
