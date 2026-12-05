@@ -83,6 +83,10 @@ func safe(err error) error {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		switch pg.Code {
+		case "23514":
+			if pg.ConstraintName == "custody_term_policy_limit" {
+				return storage.ErrInput
+			}
 		case "23505", "40001", "40P01":
 			return storage.ErrConflict
 		case "P5S01":

@@ -42,23 +42,23 @@ type TermPolicyUpdate struct {
 // starts keep the published revision and apply the local hard ceiling on reads.
 func (s *Service) BootstrapPolicy(ctx context.Context) error {
 	return s.repo.Transaction(ctx, func(tx Tx) error {
-		_, err := tx.TermPolicy()
-		if errors.Is(err, storage.ErrNotFound) {
-			return tx.AppendTermPolicy(TermPolicyRevision{MaxTermSeconds: s.cfg.Policy.MaxTermSeconds})
-		}
+		_, err := s.readTermPolicy(tx)
 		return err
 	})
 }
 
 func (s *Service) readTermPolicy(tx Tx) (TermPolicy, error) {
 	stored, err := tx.TermPolicy()
+	ceiling := s.cfg.Policy.MaxTermSeconds
 	if errors.Is(err, storage.ErrNotFound) {
-		return TermPolicy{}, storage.ErrUnavailable
+		// Initialize the same revision for library consumers that assemble
+		// custody without a separate bootstrap step.
+		stored = TermPolicyRevision{MaxTermSeconds: ceiling}
+		err = tx.AppendTermPolicy(stored)
 	}
 	if err != nil {
 		return TermPolicy{}, err
 	}
-	ceiling := s.cfg.Policy.MaxTermSeconds
 	stored.MaxTermSeconds = min(stored.MaxTermSeconds, ceiling)
 	return TermPolicy{TermPolicyRevision: stored, HardMaxTermSeconds: ceiling}, nil
 }

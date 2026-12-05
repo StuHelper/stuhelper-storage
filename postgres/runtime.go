@@ -34,9 +34,13 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	err = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,'storage.fallback_alert_revisions','SELECT')
  AND has_table_privilege(current_user,'storage.fallback_alert_revisions','INSERT')
  AND NOT has_table_privilege(current_user,'storage.fallback_alert_revisions','UPDATE,DELETE,TRUNCATE')
+ AND has_table_privilege(current_user,'storage.custody_term_policy_revisions','SELECT')
+ AND has_table_privilege(current_user,'storage.custody_term_policy_revisions','INSERT')
+ AND NOT has_table_privilege(current_user,'storage.custody_term_policy_revisions','UPDATE,DELETE,TRUNCATE')
+ AND NOT has_function_privilege(current_user,'storage.enforce_custody_term_policy()','EXECUTE')
  AND NOT has_function_privilege(current_user,'storage.apply_fallback_alert_projection()','EXECUTE')`).Scan(&allowed)
 	if err != nil {
-		return r.safe("check_fallback_alert", err)
+		return r.safe("check_storage_policy_revisions", err)
 	}
 	if !allowed {
 		return storage.ErrDenied

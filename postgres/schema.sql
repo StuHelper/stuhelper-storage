@@ -25,6 +25,31 @@ CREATE TABLE IF NOT EXISTS storage.custody_term_policy_revisions (
     revision bigint PRIMARY KEY CHECK (revision BETWEEN 0 AND 9007199254740991),
     max_term_seconds bigint NOT NULL CHECK (max_term_seconds BETWEEN 3600 AND 31622400)
 );
+-- Legacy custody processes upsert this ledger before calling their provider.
+-- Fence newly accepted terms while preserving the deadline of existing consent.
+CREATE OR REPLACE FUNCTION storage.enforce_custody_term_policy() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    current_limit bigint;
+    accepted_until text;
+BEGIN
+    SELECT data->>'Until' INTO accepted_until FROM storage.custody_operations WHERE id=NEW.id;
+    IF FOUND AND accepted_until IS NOT DISTINCT FROM NEW.data->>'Until' THEN
+        RETURN NEW;
+    END IF;
+    SELECT max_term_seconds INTO current_limit FROM storage.custody_term_policy_revisions
+        WHERE revision > 0 ORDER BY revision DESC LIMIT 1;
+    IF FOUND AND (NEW.data->>'Until')::timestamptz > clock_timestamp() + make_interval(secs => current_limit) THEN
+        RAISE EXCEPTION USING ERRCODE='23514', CONSTRAINT='custody_term_policy_limit',
+            MESSAGE='custody term exceeds the effective policy';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION storage.enforce_custody_term_policy() FROM PUBLIC;
+DROP TRIGGER IF EXISTS custody_term_policy_limit ON storage.custody_operations;
+CREATE TRIGGER custody_term_policy_limit BEFORE INSERT ON storage.custody_operations
+FOR EACH ROW EXECUTE FUNCTION storage.enforce_custody_term_policy();
 
 CREATE TABLE IF NOT EXISTS storage.instances (
     id text PRIMARY KEY,

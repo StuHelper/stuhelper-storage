@@ -269,9 +269,10 @@
     "GUARD-07": [
       "download_guard_test.go#TestStorageDownloadGuardMetersContentAndRange"
     ],
-    "STORAGE-46": [
+    "STORAGE-CUSTODY-TERM-01": [
       "custody_term_policy_test.go#TestCustodyTermPolicyAppliesOnlyToNewConsent",
-      "custody_term_policy_test.go#TestCustodyTermPolicyHTTPAndConcurrentPublication"
+      "custody_term_policy_test.go#TestCustodyTermPolicyHTTPAndConcurrentPublication",
+      "custody_term_policy_test.go#TestCustodyTermPolicyAppliesToOlderOperationWriters"
     ]
   }
 }

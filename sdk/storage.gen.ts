@@ -503,6 +503,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/custody/operations/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope. */
+        get: operations["getAdminCustodyTermPolicy"];
+        /** @description Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration. */
+        put: operations["setAdminCustodyTermPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1042,6 +1060,20 @@ export interface components {
         AdmissionInstancePage: {
             items: components["schemas"]["AdmissionInstance"][];
             next_cursor: string;
+        };
+        CustodyTermPolicy: {
+            /** Format: int64 */
+            revision: number;
+            /** Format: int64 */
+            max_term_seconds: number;
+            /** Format: int64 */
+            hard_max_term_seconds: number;
+        };
+        CustodyTermPolicyUpdate: {
+            /** Format: int64 */
+            expected_revision: number;
+            /** Format: int64 */
+            max_term_seconds: number;
         };
     };
     responses: never;
@@ -2898,7 +2930,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current operation state; pending is not completion. */
+            /** @description Effective custody policy for new user consent. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4314,6 +4346,133 @@ export interface operations {
                 };
             };
             /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAdminCustodyTermPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current custody authorization limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTermPolicy"];
+                };
+            };
+            /** @description Invalid request or term outside deployment limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Current site-wide custody policy permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setAdminCustodyTermPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTermPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Saved revision or original idempotent result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTermPolicy"];
+                };
+            };
+            /** @description Invalid request or term outside deployment limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Current site-wide custody policy permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
