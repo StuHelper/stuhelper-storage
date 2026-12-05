@@ -177,7 +177,11 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 		if err != nil {
 			return err
 		}
-		out.Intake = s.schoolIntake(instances, now)
+		restrictedOpen, err := s.restrictedIntakeOpen(tx, false)
+		if err != nil {
+			return err
+		}
+		out.Intake = s.schoolIntake(instances, now, restrictedOpen)
 		byID := make(map[string]Instance, len(instances))
 		for _, i := range instances {
 			byID[i.ID] = i
