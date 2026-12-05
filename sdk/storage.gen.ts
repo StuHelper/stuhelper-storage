@@ -441,7 +441,7 @@ export interface paths {
         get: operations["getContributionAdmissionPolicy"];
         /**
          * Replace the current revision of the contribution admission policy
-         * @description Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+         * @description Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
          */
         put: operations["replaceContributionAdmissionPolicy"];
         post?: never;
@@ -970,12 +970,23 @@ export interface components {
             /** @description This authenticated operator has current site-wide storage admission management permission. */
             can_manage: boolean;
         };
+        ContributionAdmissionNamedSubject: {
+            id: string;
+            /** @description Operator-visible name. Surrounding whitespace is trimmed. Control characters are rejected. */
+            name: string;
+        };
+        /** @description Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules. */
+        ContributionAdmissionSubjectCatalog: {
+            roles: components["schemas"]["ContributionAdmissionNamedSubject"][];
+            groups: components["schemas"]["ContributionAdmissionNamedSubject"][];
+        };
         /** @description Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply. */
         ContributionAdmissionPolicy: {
             /** Format: int64 */
             revision: number;
             rules: components["schemas"]["ContributionAdmissionRule"][];
             memberships: components["schemas"]["ContributionAdmissionMembership"][];
+            subject_catalog?: components["schemas"]["ContributionAdmissionSubjectCatalog"];
         };
         TrustConsentRequest: {
             /** Format: int64 */
@@ -3867,7 +3878,10 @@ export interface operations {
     };
     getContributionAdmissionPolicy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection. */
+                include?: "subject_catalog";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3881,6 +3895,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContributionAdmissionPolicy"];
+                };
+            };
+            /** @description Invalid response projection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Stable sanitized error */
@@ -3914,7 +3937,10 @@ export interface operations {
     };
     replaceContributionAdmissionPolicy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection. */
+                include?: "subject_catalog";
+            };
             header: {
                 "Idempotency-Key": string;
             };
