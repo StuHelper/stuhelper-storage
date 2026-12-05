@@ -120,10 +120,6 @@ func (h *handler) replaceRestrictedIntake(_ http.ResponseWriter, r *http.Request
 	return h.s.ReplaceRestrictedIntake(r.Context(), p, r.Header.Get("Idempotency-Key"), storage.RestrictedIntake{Revision: *input.Revision, Paused: *input.Paused})
 }
 
-func (h *handler) admissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	return h.s.ContributionAdmissionPolicy(r.Context(), p)
-}
-
 func (h *handler) admissionInstances(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 	query := r.URL.Query()
 	limit := 50
@@ -147,18 +143,6 @@ func (h *handler) resolveAdmissionOwner(_ http.ResponseWriter, r *http.Request, 
 		return nil, err
 	}
 	return sdk.AdmissionOwner{OwnerDomain: owner}, nil
-}
-
-func (h *handler) replaceAdmissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	value, err := decode[sdk.ContributionAdmissionPolicy](r)
-	if err != nil {
-		return nil, err
-	}
-	policy, err := convert[sdk.ContributionAdmissionPolicy, storage.ContributionAdmissionPolicy](value)
-	if err != nil {
-		return nil, err
-	}
-	return h.s.ReplaceContributionAdmissionPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), policy)
 }
 
 func (h *handler) commandInstance(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {

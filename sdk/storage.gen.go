@@ -450,6 +450,36 @@ func (e TrustConsentRequestClasses) Valid() bool {
 	}
 }
 
+// Defines values for GetContributionAdmissionPolicyParamsInclude.
+const (
+	GetContributionAdmissionPolicyParamsIncludeSubjectCatalog GetContributionAdmissionPolicyParamsInclude = "subject_catalog"
+)
+
+// Valid indicates whether the value is a known member of the GetContributionAdmissionPolicyParamsInclude enum.
+func (e GetContributionAdmissionPolicyParamsInclude) Valid() bool {
+	switch e {
+	case GetContributionAdmissionPolicyParamsIncludeSubjectCatalog:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplaceContributionAdmissionPolicyParamsInclude.
+const (
+	ReplaceContributionAdmissionPolicyParamsIncludeSubjectCatalog ReplaceContributionAdmissionPolicyParamsInclude = "subject_catalog"
+)
+
+// Valid indicates whether the value is a known member of the ReplaceContributionAdmissionPolicyParamsInclude enum.
+func (e ReplaceContributionAdmissionPolicyParamsInclude) Valid() bool {
+	switch e {
+	case ReplaceContributionAdmissionPolicyParamsIncludeSubjectCatalog:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageOperationsParamsObjectFilter.
 const (
 	All         StorageOperationsParamsObjectFilter = "all"
@@ -554,11 +584,22 @@ type ContributionAdmissionMembership struct {
 	RoleIds     []string `json:"role_ids"`
 }
 
+// ContributionAdmissionNamedSubject defines model for ContributionAdmissionNamedSubject.
+type ContributionAdmissionNamedSubject struct {
+	Id string `json:"id"`
+
+	// Name Operator-visible name. Surrounding whitespace is trimmed. Control characters are rejected.
+	Name string `json:"name"`
+}
+
 // ContributionAdmissionPolicy Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply.
 type ContributionAdmissionPolicy struct {
 	Memberships []ContributionAdmissionMembership `json:"memberships"`
 	Revision    int64                             `json:"revision"`
 	Rules       []ContributionAdmissionRule       `json:"rules"`
+
+	// SubjectCatalog Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules.
+	SubjectCatalog *ContributionAdmissionSubjectCatalog `json:"subject_catalog,omitempty"`
 }
 
 // ContributionAdmissionRule defines model for ContributionAdmissionRule.
@@ -577,6 +618,12 @@ type ContributionAdmissionRuleLevels string
 
 // ContributionAdmissionRuleSubjectKind Contributor key or membership in a storage-admission role or group.
 type ContributionAdmissionRuleSubjectKind string
+
+// ContributionAdmissionSubjectCatalog Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules.
+type ContributionAdmissionSubjectCatalog struct {
+	Groups []ContributionAdmissionNamedSubject `json:"groups"`
+	Roles  []ContributionAdmissionNamedSubject `json:"roles"`
+}
 
 // ContributionCandidate defines model for ContributionCandidate.
 type ContributionCandidate struct {
@@ -1062,10 +1109,24 @@ type TrustState struct {
 	Trusted         bool          `json:"trusted"`
 }
 
+// GetContributionAdmissionPolicyParams defines parameters for GetContributionAdmissionPolicy.
+type GetContributionAdmissionPolicyParams struct {
+	// Include Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.
+	Include *GetContributionAdmissionPolicyParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// GetContributionAdmissionPolicyParamsInclude defines parameters for GetContributionAdmissionPolicy.
+type GetContributionAdmissionPolicyParamsInclude string
+
 // ReplaceContributionAdmissionPolicyParams defines parameters for ReplaceContributionAdmissionPolicy.
 type ReplaceContributionAdmissionPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// Include Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.
+	Include        *ReplaceContributionAdmissionPolicyParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+	IdempotencyKey string                                           `json:"Idempotency-Key"`
 }
+
+// ReplaceContributionAdmissionPolicyParamsInclude defines parameters for ReplaceContributionAdmissionPolicy.
+type ReplaceContributionAdmissionPolicyParamsInclude string
 
 // ListContributionAdmissionInstancesParams defines parameters for ListContributionAdmissionInstances.
 type ListContributionAdmissionInstancesParams struct {
@@ -1342,11 +1403,11 @@ type ClientInterface interface {
 	// GetContributionAdmissionPolicy Read the contribution admission policy as an authorized storage operator
 	//
 	// Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-	GetContributionAdmissionPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetContributionAdmissionPolicy(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceContributionAdmissionPolicyWithBody Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1355,7 +1416,7 @@ type ClientInterface interface {
 
 	// ReplaceContributionAdmissionPolicy Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1648,8 +1709,8 @@ type ClientInterface interface {
 // GetContributionAdmissionPolicy Read the contribution admission policy as an authorized storage operator
 //
 // Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetContributionAdmissionPolicyRequest(c.Server)
+func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetContributionAdmissionPolicyRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1662,7 +1723,7 @@ func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, reqEditors 
 
 // ReplaceContributionAdmissionPolicyWithBody Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1681,7 +1742,7 @@ func (c *Client) ReplaceContributionAdmissionPolicyWithBody(ctx context.Context,
 
 // ReplaceContributionAdmissionPolicy Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2531,7 +2592,7 @@ func (c *Client) ReplaceRestrictedIntakePolicy(ctx context.Context, params *Repl
 }
 
 // NewGetContributionAdmissionPolicyRequest constructs an http.Request for the GetContributionAdmissionPolicy method
-func NewGetContributionAdmissionPolicyRequest(server string) (*http.Request, error) {
+func NewGetContributionAdmissionPolicyRequest(server string, params *GetContributionAdmissionPolicyParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -2547,6 +2608,33 @@ func NewGetContributionAdmissionPolicyRequest(server string) (*http.Request, err
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -2585,6 +2673,33 @@ func NewReplaceContributionAdmissionPolicyRequestWithBody(server string, params 
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
@@ -4574,11 +4689,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-	GetContributionAdmissionPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error)
+	GetContributionAdmissionPolicyWithResponse(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error)
 
 	// ReplaceContributionAdmissionPolicyWithBodyWithResponse Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4587,7 +4702,7 @@ type ClientWithResponsesInterface interface {
 
 	// ReplaceContributionAdmissionPolicyWithResponse Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4952,6 +5067,8 @@ type GetContributionAdmissionPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ContributionAdmissionPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Problem
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -4963,6 +5080,11 @@ type GetContributionAdmissionPolicyResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetContributionAdmissionPolicyResponse) GetJSON200() *ContributionAdmissionPolicy {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetContributionAdmissionPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -8314,8 +8436,8 @@ func (r ReplaceRestrictedIntakePolicyResponse) ContentType() string {
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error) {
-	rsp, err := c.GetContributionAdmissionPolicy(ctx, reqEditors...)
+func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error) {
+	rsp, err := c.GetContributionAdmissionPolicy(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -8324,7 +8446,7 @@ func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx con
 
 // ReplaceContributionAdmissionPolicyWithBodyWithResponse Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8339,7 +8461,7 @@ func (c *ClientWithResponses) ReplaceContributionAdmissionPolicyWithBodyWithResp
 
 // ReplaceContributionAdmissionPolicyWithResponse Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9054,6 +9176,13 @@ func ParseGetContributionAdmissionPolicyResponse(rsp *http.Response) (*GetContri
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Problem
