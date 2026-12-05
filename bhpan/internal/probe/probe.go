@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/StuHelper/stuhelper-storage-bhpan"
+	"github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 type Account struct {

@@ -1,12 +1,12 @@
 ---
 type: index
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-06
 ---
 
 # 文档导航
 
-stuhelper-storage-bhpan 独立存储适配模块的边界、协议和验证记录。
+BHpan 存储适配库的边界、协议和验证记录。
 
 | 主题 | 内容 |
 | --- | --- |

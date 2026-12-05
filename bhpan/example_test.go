@@ -3,7 +3,7 @@ package bhpan_test
 import (
 	"testing"
 
-	"github.com/StuHelper/stuhelper-storage-bhpan"
+	"github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 // This external package verifies that consumers can import the independent

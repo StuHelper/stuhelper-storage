@@ -11,3 +11,20 @@ __pycache__/
 *.pyc
 
 .tools/
+
+# BHpan local tooling and private files
+/bhpan/**/.venv/
+/bhpan/**/build/
+/bhpan/**/site/
+/bhpan/**/.DS_Store
+/bhpan/**/*.pem
+/bhpan/**/*.key
+/bhpan/**/*.p12
+/bhpan/**/*.pfx
+/bhpan/**/*.dump
+/bhpan/**/*.backup
+/bhpan/**/*.sqlite*
+/bhpan/**/secrets/
+/bhpan/**/backups/
+/bhpan/**/private/
+/bhpan/**/ops/sso/runtime/

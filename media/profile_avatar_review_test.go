@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	media "github.com/StuHelper/stuhelper-media"
-	"github.com/StuHelper/stuhelper-media/httpapi"
-	mediaPostgres "github.com/StuHelper/stuhelper-media/postgres"
-	"github.com/StuHelper/stuhelper-media/sdk"
+	media "github.com/StuHelper/stuhelper-storage/media"
+	"github.com/StuHelper/stuhelper-storage/media/httpapi"
+	mediaPostgres "github.com/StuHelper/stuhelper-storage/media/postgres"
+	"github.com/StuHelper/stuhelper-storage/media/sdk"
 )
 
 var avatarReviewer = media.Principal{Issuer: "urn:fixture", Subject: "avatar-reviewer"}

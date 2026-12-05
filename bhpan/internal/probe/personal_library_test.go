@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/StuHelper/stuhelper-storage-bhpan"
+	"github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 func startProbeFixture(t *testing.T, libs []bhpan.Library) (*httptest.Server, *atomic.Int32, func() []string) {

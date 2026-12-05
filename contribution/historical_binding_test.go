@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	contributionpg "github.com/StuHelper/stuhelper-storage-contribution/postgres"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	contributionpg "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 )
 
 func TestHistoricalAdoptionReceiptSurvivesUpgradeAndBindingWrites(t *testing.T) {

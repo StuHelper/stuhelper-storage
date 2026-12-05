@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	media "github.com/StuHelper/stuhelper-media"
+	media "github.com/StuHelper/stuhelper-storage/media"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"time"

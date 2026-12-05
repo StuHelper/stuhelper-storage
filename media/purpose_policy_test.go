@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	m "github.com/StuHelper/stuhelper-media"
+	m "github.com/StuHelper/stuhelper-storage/media"
 )
 
 func TestNonResourcePurposeLimitsOnlyApplyToNewUploads(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	storage "github.com/StuHelper/stuhelper-storage"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"strings"
 	"sync"
 	"sync/atomic"

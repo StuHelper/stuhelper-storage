@@ -7,8 +7,8 @@ import (
 	"errors"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	cp "github.com/StuHelper/stuhelper-storage-contribution/postgres"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	cp "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 	"strings"
 	"sync"
 	"testing"

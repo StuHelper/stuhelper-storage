@@ -3,7 +3,7 @@ package contribution_test
 import (
 	"encoding/json"
 	"errors"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"strings"
 	"testing"
 	"time"

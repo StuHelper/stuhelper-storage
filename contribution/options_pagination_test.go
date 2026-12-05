@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	storage "github.com/StuHelper/stuhelper-storage"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"testing"
 	"time"
 )

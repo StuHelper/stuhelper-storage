@@ -3,9 +3,9 @@ package contribution_test
 import (
 	"context"
 	"encoding/json"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	"github.com/StuHelper/stuhelper-storage-contribution/httpapi"
-	"github.com/StuHelper/stuhelper-storage-contribution/sdk"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/httpapi"
+	"github.com/StuHelper/stuhelper-storage/contribution/sdk"
 	"net/http"
 	"net/http/httptest"
 	"strings"

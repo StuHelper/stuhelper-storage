@@ -10,7 +10,7 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	protocol "github.com/StuHelper/stuhelper-storage-bhpan"
+	protocol "github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 func (s *Service) bindingView(ctx context.Context, b Binding) View {

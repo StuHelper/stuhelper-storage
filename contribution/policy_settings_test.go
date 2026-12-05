@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	"github.com/StuHelper/stuhelper-storage-contribution/httpapi"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/httpapi"
 )
 
 type policyTestAuth func(*http.Request) (contribution.Principal, error)

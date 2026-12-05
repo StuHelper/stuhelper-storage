@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	media "github.com/StuHelper/stuhelper-media"
+	media "github.com/StuHelper/stuhelper-storage/media"
 )
 
 func TestRetainedExpiredApprovalStillAdvancesToPublication(t *testing.T) {

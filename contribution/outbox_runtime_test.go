@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	cp "github.com/StuHelper/stuhelper-storage-contribution/postgres"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	cp "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 	"os"
 	"testing"
 )

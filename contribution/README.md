@@ -1,7 +1,7 @@
 ---
 type: index
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-06
 ---
 
 # StuHelper Storage Contribution
@@ -14,8 +14,8 @@ updated: 2026-11-21
 
 ## 开发与验证
 
-使用工作区声明的工具链。执行 `make setup` 安装锁定工具，再运行 `bash scripts/check-with-postgres.sh` 启动临时 PostgreSQL 并执行 CI 使用的检查。已有专用测试服务器时，设置 `STUHELPER_CONTRIBUTION_TEST_DSN` 后运行 `make check`。
+使用工作区声明的工具链。在仓库根目录执行 `make setup` 安装锁定工具，再运行 `bash scripts/check-with-postgres.sh` 启动临时 PostgreSQL 并执行统一检查。已有专用测试服务器时，参见[根仓开发与验证](../README.md#开发与验证)。
 
 `module.json` 的 `scenario_tests` 将规格场景映射到实际测试函数。检查覆盖生成一致性、浏览器 SDK、权限、并发与独立数据库身份。宿主接入及真实账号验收见[存储实施状态](https://github.com/StuHelper/stuhelper/blob/develop/docs/development/storage-module.md)。
 
-项目使用 [AGPL-3.0-only](LICENSE)。
+项目使用 [AGPL-3.0-only](../LICENSE)。

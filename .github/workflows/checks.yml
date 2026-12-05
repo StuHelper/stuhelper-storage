@@ -32,5 +32,5 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y postgresql postgresql-client
           dpkg-query -W postgresql postgresql-client
-      - name: Check standalone module with isolated database
+      - name: Check Storage, BHpan, Media and Contribution with isolated PostgreSQL
         run: bash scripts/check-with-postgres.sh

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/StuHelper/stuhelper-storage-bhpan"
-	"github.com/StuHelper/stuhelper-storage-bhpan/internal/probe"
+	"github.com/StuHelper/stuhelper-storage/bhpan"
+	"github.com/StuHelper/stuhelper-storage/bhpan/internal/probe"
 )
 
 func main() {

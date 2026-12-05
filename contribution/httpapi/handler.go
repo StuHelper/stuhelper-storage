@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"io"
 	"mime"
 	"net/http"

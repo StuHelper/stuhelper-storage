@@ -1,7 +1,7 @@
 ---
 type: index
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-06
 ---
 
 # StuHelper Media
@@ -28,4 +28,4 @@ bash scripts/check-with-postgres.sh
 
 脚本启动仅监听本地 socket 的临时数据库，执行完整 `make check` 后清理。默认从 `pg_config`、PATH 和 `dpkg-query` 查找二进制。可用 `STUHELPER_TEST_PG_BIN` 显式指定安装目录。正式构建与检查默认使用 `GOWORK=off`。
 
-修改 OpenAPI 时用 `make generate` 更新 Go 服务端、Go 客户端和 TypeScript SDK。源码与文档使用 [AGPL-3.0-only](LICENSE) 许可。
+修改 OpenAPI 时用 `make generate` 更新 Go 服务端、Go 客户端和 TypeScript SDK。源码与文档使用 [AGPL-3.0-only](../LICENSE) 许可。

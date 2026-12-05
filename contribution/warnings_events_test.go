@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	"github.com/StuHelper/stuhelper-storage-contribution/httpapi"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/httpapi"
 	"slices"
 	"testing"
 	"time"

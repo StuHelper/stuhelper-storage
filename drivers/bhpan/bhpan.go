@@ -15,7 +15,7 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	protocol "github.com/StuHelper/stuhelper-storage-bhpan"
+	protocol "github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 // Client is satisfied by the protocol client; no wire credentials enter storage.

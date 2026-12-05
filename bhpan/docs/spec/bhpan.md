@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-06
 ---
 
 # BHpan 适配接口
@@ -14,7 +14,7 @@ updated: 2026-12-02
 
 官方入口登录参考供应商登录脚本中的 RSA 公钥、加密方式、CSRF 字段和登录响应。脚本地址及 SHA-256 保存在来源记录中。
 
-本仓库依据实际观测维护供应商协议快照，覆盖适配库调用的操作。来源记录包含观测日期、参考提交和摘要。[接口快照](https://github.com/StuHelper/stuhelper-storage-bhpan/blob/develop/contracts/bhpan.openapi.json) · [来源记录](https://github.com/StuHelper/stuhelper-storage-bhpan/blob/develop/contracts/bhpan.source.json)
+本仓库依据实际观测维护供应商协议快照，覆盖适配库调用的操作。来源记录包含观测日期、参考提交和摘要。[接口快照](../../contracts/bhpan.openapi.json) · [来源记录](../../contracts/bhpan.source.json)
 
 ## 登录与会话
 

@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 通用文件与业务引用
@@ -18,7 +18,7 @@ media 拥有逻辑文件、版本、上传会话、引用、恢复任务、请�
 
 `module.json` 登记 storage 为唯一必需模块，无可选依赖。media 通过 storage 的公开服务接口操作物理副本。装配方提供当前业务授权，可同时接入业务上传规则和源文件保留回调。业务访问权、资料审核和发布规则归所属业务模块。
 
-平台 HTTP 路由和请求、响应结构由 OpenAPI 定义。业务编排可调用 media 的 Go 接口。[OpenAPI 契约](https://github.com/StuHelper/stuhelper-media/blob/develop/contracts/media.openapi.json)
+平台 HTTP 路由和请求、响应结构由 OpenAPI 定义。业务编排可调用 media 的 Go 接口。[OpenAPI 契约](../../contracts/media.openapi.json)
 
 ## 上传与审核
 

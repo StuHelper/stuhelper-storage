@@ -3,7 +3,7 @@ package contribution_test
 import (
 	"context"
 	"errors"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"testing"
 )
 

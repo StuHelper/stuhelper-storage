@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	media "github.com/StuHelper/stuhelper-media"
-	"github.com/StuHelper/stuhelper-media/httpapi"
-	"github.com/StuHelper/stuhelper-media/sdk"
+	media "github.com/StuHelper/stuhelper-storage/media"
+	"github.com/StuHelper/stuhelper-storage/media/httpapi"
+	"github.com/StuHelper/stuhelper-storage/media/sdk"
 	"io"
 	"mime"
 	"net/http"
@@ -403,11 +403,18 @@ func TestCheckWithPostgresScriptBinaryResolution(t *testing.T) {
 		p := filepath.Join(dir, name)
 		must(t, os.WriteFile(p, []byte("#!/usr/bin/env bash\nset -euo pipefail\n"+content+"\n"), 0o755))
 	}
-	setupMockServer := func(pgDir, markerFile string) {
+	setupMockServer := func(pgDir string) {
 		writeExec(pgDir, "postgres", `echo "postgres (PostgreSQL) 18.6-mock"`)
 		writeExec(pgDir, "initdb", `mkdir -p "$2"`)
 		writeExec(pgDir, "pg_ctl", `true`)
-		writeExec(pgDir, "make", `printf '%s' "$STUHELPER_TEST_PG_BIN" > "`+markerFile+`"`)
+	}
+	checkMake := func(toolDir, markerFile string) {
+		writeExec(toolDir, "make", `
+test "$1" = check
+test "$STUHELPER_STORAGE_TEST_DSN" = "$STUHELPER_MEDIA_TEST_DSN"
+test "$STUHELPER_STORAGE_TEST_DSN" = "$STUHELPER_CONTRIBUTION_TEST_DSN"
+[[ "$STUHELPER_STORAGE_TEST_DSN" == host=/tmp/stuhelper-storage-check.*/socket\ port=* ]]
+printf '%s' "$STUHELPER_TEST_PG_BIN" > "`+markerFile+`"`)
 	}
 
 	// Case 1: Resolved via pg_config --bindir when STUHELPER_TEST_PG_BIN is unset.
@@ -415,13 +422,13 @@ func TestCheckWithPostgresScriptBinaryResolution(t *testing.T) {
 	pgBindir1 := filepath.Join(dir1, "opt-pg-bin")
 	must(t, os.MkdirAll(pgBindir1, 0o755))
 	marker1 := filepath.Join(dir1, "resolved.txt")
-	setupMockServer(pgBindir1, marker1)
+	setupMockServer(pgBindir1)
 	toolDir1 := filepath.Join(dir1, "tools")
 	must(t, os.MkdirAll(toolDir1, 0o755))
 	writeExec(toolDir1, "pg_config", `echo "`+pgBindir1+`"`)
-	writeExec(toolDir1, "make", `printf '%s' "$STUHELPER_TEST_PG_BIN" > "`+marker1+`"`)
+	checkMake(toolDir1, marker1)
 
-	cmd1 := exec.Command("bash", "scripts/check-with-postgres.sh")
+	cmd1 := exec.Command("bash", "../scripts/check-with-postgres.sh")
 	cmd1.Env = []string{
 		"PATH=" + toolDir1 + ":/usr/bin:/bin",
 		"HOME=" + dir1,
@@ -442,10 +449,11 @@ func TestCheckWithPostgresScriptBinaryResolution(t *testing.T) {
 	pgBindir2 := filepath.Join(dir2, "fallback-initdb-bin")
 	must(t, os.MkdirAll(pgBindir2, 0o755))
 	marker2 := filepath.Join(dir2, "resolved2.txt")
-	setupMockServer(pgBindir2, marker2)
+	setupMockServer(pgBindir2)
+	checkMake(pgBindir2, marker2)
 	writeExec(clientOnly, "pg_config", `echo "`+clientOnly+`"`)
 
-	cmd2 := exec.Command("bash", "scripts/check-with-postgres.sh")
+	cmd2 := exec.Command("bash", "../scripts/check-with-postgres.sh")
 	cmd2.Env = []string{
 		"PATH=" + clientOnly + ":" + pgBindir2 + ":/usr/bin:/bin",
 		"HOME=" + dir2,

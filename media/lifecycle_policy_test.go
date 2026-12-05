@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	media "github.com/StuHelper/stuhelper-media"
-	"github.com/StuHelper/stuhelper-media/httpapi"
+	media "github.com/StuHelper/stuhelper-storage/media"
+	"github.com/StuHelper/stuhelper-storage/media/httpapi"
 )
 
 func TestLifecyclePolicyOnlyChangesNewVersions(t *testing.T) {

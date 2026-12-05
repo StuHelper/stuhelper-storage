@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	a "github.com/StuHelper/stuhelper-storage-contribution/auditquery"
+	a "github.com/StuHelper/stuhelper-storage/contribution/auditquery"
 	"slices"
 	"strconv"
 	"strings"

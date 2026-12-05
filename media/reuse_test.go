@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	media "github.com/StuHelper/stuhelper-media"
+	media "github.com/StuHelper/stuhelper-storage/media"
 	"testing"
 )
 

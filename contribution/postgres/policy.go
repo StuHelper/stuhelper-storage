@@ -1,6 +1,6 @@
 package postgres
 
-import contribution "github.com/StuHelper/stuhelper-storage-contribution"
+import contribution "github.com/StuHelper/stuhelper-storage/contribution"
 
 func (t *transaction) CurrentPolicyRevision() (contribution.PolicyRevision, error) {
 	row, err := read[contribution.PolicyWrite](t, `SELECT data FROM contribution.policy_revisions ORDER BY revision DESC LIMIT 1`)

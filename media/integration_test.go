@@ -9,9 +9,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	media "github.com/StuHelper/stuhelper-media"
-	mp "github.com/StuHelper/stuhelper-media/postgres"
 	storage "github.com/StuHelper/stuhelper-storage"
+	media "github.com/StuHelper/stuhelper-storage/media"
+	mp "github.com/StuHelper/stuhelper-storage/media/postgres"
 	sp "github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/StuHelper/stuhelper-storage/storagetest"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -183,11 +183,14 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = admin.Close() })
 	_, e = admin.Exec(mp.Schema + sp.Schema)
 	must(t, e)
-	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
- GRANT USAGE ON SCHEMA media TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON media.audit,media.operational_policy_revisions,media.lifecycle_policy_revisions,media.upload_purpose_policy_revisions FROM %s;
- GRANT USAGE ON SCHEMA storage TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit FROM %s;
- REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %s;
- REVOKE ALL ON SCHEMA public FROM PUBLIC;`, mediaRole, storageRole, mediaRole, mediaRole, mediaRole, storageRole, storageRole, storageRole, storageRole))
+	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %[2]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ GRANT USAGE ON SCHEMA media TO %[1]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO %[1]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON media.audit,media.operational_policy_revisions,media.lifecycle_policy_revisions,media.upload_purpose_policy_revisions FROM %[1]s;
+ GRANT USAGE ON SCHEMA storage TO %[2]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %[2]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit,storage.custody_term_policy_revisions,storage.fallback_alert_revisions,storage.transfer_policy_revisions FROM %[2]s;
+ REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM %[2]s;
+ REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %[2]s;
+ REVOKE ALL ON SCHEMA public FROM PUBLIC;`, mediaRole, storageRole))
 	must(t, e)
 	_, e = admin.Exec("REVOKE ALL ON media.retention_holds FROM " + mediaRole + "; GRANT SELECT(kind,object_id,until_at) ON media.retention_holds TO " + mediaRole + "; GRANT EXECUTE ON FUNCTION media.prune_terminal_metadata(integer) TO " + mediaRole + "")
 	must(t, e)

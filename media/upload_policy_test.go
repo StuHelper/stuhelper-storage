@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	media "github.com/StuHelper/stuhelper-media"
 	storage "github.com/StuHelper/stuhelper-storage"
+	media "github.com/StuHelper/stuhelper-storage/media"
 )
 
 type runtimeUploadPolicy struct {

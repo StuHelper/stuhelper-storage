@@ -10,9 +10,9 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	"github.com/StuHelper/stuhelper-storage-contribution/httpapi"
-	"github.com/StuHelper/stuhelper-storage-contribution/sdk"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/httpapi"
+	"github.com/StuHelper/stuhelper-storage/contribution/sdk"
 )
 
 func TestProviderCapacityAdmissionAndPrivacy(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	storage "github.com/StuHelper/stuhelper-storage"
-	contribution "github.com/StuHelper/stuhelper-storage-contribution"
-	cp "github.com/StuHelper/stuhelper-storage-contribution/postgres"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	cp "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 	sp "github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -220,6 +220,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Skip("isolated PostgreSQL required")
 	}
 	control := openTestDB(t, dsn, "", "")
+	t.Cleanup(func() { _ = control.Close() })
 	var random [8]byte
 	_, e := rand.Read(random[:])
 	must(t, e)
@@ -228,17 +229,32 @@ func newFixture(t *testing.T) *fixture {
 	storageRole := name + "_storage"
 	_, e = control.Exec(`CREATE DATABASE ` + name)
 	must(t, e)
+	t.Cleanup(func() {
+		if _, err := control.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`); err != nil {
+			t.Error(err)
+		}
+		if _, err := control.Exec(`DROP ROLE IF EXISTS ` + role + `, ` + storageRole); err != nil {
+			t.Error(err)
+		}
+	})
 	admin := openTestDB(t, dsn, name, "")
+	t.Cleanup(func() { _ = admin.Close() })
 	_, e = admin.Exec(cp.Schema + sp.Schema + `CREATE SCHEMA billing; REVOKE ALL ON SCHEMA billing FROM PUBLIC; CREATE TABLE billing.private(id int);`)
 	must(t, e)
-	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
- GRANT USAGE ON SCHEMA contribution TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA contribution TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON contribution.audit,contribution.policy_revisions FROM %s; REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON contribution.audit_retention FROM %s;
- GRANT USAGE ON SCHEMA storage TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit FROM %s; REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %s;
- REVOKE ALL ON SCHEMA public FROM PUBLIC;`, role, storageRole, role, role, role, role, storageRole, storageRole, storageRole, storageRole))
+	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %[2]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ GRANT USAGE ON SCHEMA contribution TO %[1]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA contribution TO %[1]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON contribution.audit,contribution.policy_revisions FROM %[1]s; REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON contribution.audit_retention FROM %[1]s;
+ GRANT USAGE ON SCHEMA storage TO %[2]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %[2]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit,storage.custody_term_policy_revisions,storage.fallback_alert_revisions,storage.transfer_policy_revisions FROM %[2]s;
+ REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM %[2]s;
+ REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %[2]s;
+ REVOKE ALL ON SCHEMA public FROM PUBLIC;`, role, storageRole))
 	must(t, e)
 	db := openTestDB(t, dsn, name, role)
+	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(12)
 	sd := openTestDB(t, dsn, name, storageRole)
+	t.Cleanup(func() { _ = sd.Close() })
 	sd.SetMaxOpenConns(12)
 	c := &clock{t: time.Now().UTC()}
 	p := &provider{
@@ -249,6 +265,7 @@ func newFixture(t *testing.T) *fixture {
 	must(t, sr.CheckRuntime(context.Background()))
 	st, e := storage.New(sr, storagePolicy{}, p, p, storage.Config{Clock: c.Now, MaxObjectSize: 1 << 20, TemporaryDirectory: t.TempDir(), ParallelTransfers: 2, Lease: time.Minute, VerificationAge: time.Hour, MaxAttempts: 3})
 	must(t, e)
+	t.Cleanup(func() { must(t, st.Close(context.Background())) })
 	a := &policy{denied: map[string]bool{}}
 	repo := &cp.Repository{DB: db}
 	must(t, repo.CheckRuntime(context.Background()))
@@ -256,23 +273,7 @@ func newFixture(t *testing.T) *fixture {
 	b := &bridge{Service: st}
 	s, e := contribution.New(repo, a, b, cfg)
 	must(t, e)
-	h := &fixture{s, st, b, repo, db, admin, a, c, cfg, context.Background(), p}
-	t.Cleanup(func() {
-		must(t, st.Close(context.Background()))
-		db.Close()
-		sd.Close()
-		admin.Close()
-		_, e := control.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`)
-		if e != nil {
-			t.Error(e)
-		}
-		_, e = control.Exec(`DROP ROLE ` + role + `, ` + storageRole)
-		if e != nil {
-			t.Error(e)
-		}
-		control.Close()
-	})
-	return h
+	return &fixture{s, st, b, repo, db, admin, a, c, cfg, context.Background(), p}
 }
 func (h *fixture) request(t *testing.T, id string) contribution.CreateRequest {
 	t.Helper()
