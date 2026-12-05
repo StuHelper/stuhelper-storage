@@ -715,10 +715,10 @@ export interface components {
             capacity_warning?: boolean;
             /**
              * Format: int64
-             * @description COS fallback hard allocation used as the denominator for the warning. Present only on the private COS fallback.
+             * @description Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
              */
             fallback_limit_bytes?: number;
-            /** @description Effective allocation warning threshold percentage. Present only on the private COS fallback. */
+            /** @description Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity. */
             alert_percent?: number;
         };
         ObjectHealth: {
@@ -2261,6 +2261,8 @@ export interface operations {
     storageOperations: {
         parameters: {
             query?: {
+                /** @description Request the effective COS fallback warning threshold and the denominator for its capacity warning. */
+                include?: "fallback_capacity";
                 after?: string;
                 limit?: number;
                 failures_after?: string;

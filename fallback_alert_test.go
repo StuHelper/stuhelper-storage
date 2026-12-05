@@ -54,7 +54,9 @@ type fallbackAlertAuthorizer struct {
 }
 
 func (a *fallbackAlertAuthorizer) Authorize(_ context.Context, _ storage.Principal, action, id string, protection storage.Protection) error {
-	if a.denied.Load() || action != "storage.operations.manage" || id != a.id || protection != (storage.Protection{}) {
+	canRead := action == "storage.operations.read" && id == ""
+	canWrite := action == "storage.operations.manage" && id == a.id
+	if a.denied.Load() || !canRead && !canWrite || protection != (storage.Protection{}) {
 		return storage.ErrDenied
 	}
 	return nil
@@ -115,6 +117,30 @@ func TestStorageFallbackAlertHTTPAuthorizationAndReplay(t *testing.T) {
 		first.CapacityWarning == nil || !*first.CapacityWarning || first.Revision != initial.Revision+1 || first.LimitBytes != initial.Limit {
 		t.Fatalf("wrong health after warning change: %+v", first)
 	}
+	readFallback := func(path string) storage.InstanceHealth {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		var operations storage.Operations
+		if err := json.Unmarshal(response.Body.Bytes(), &operations); err != nil || response.Code != 200 {
+			t.Fatalf("operations response %d: %s (%v)", response.Code, response.Body, err)
+		}
+		for _, item := range operations.Instances {
+			if item.ID == cfg.ID {
+				return item
+			}
+		}
+		t.Fatal("the configured fallback is missing")
+		return storage.InstanceHealth{}
+	}
+	old := readFallback("/api/v1/storage/operations")
+	if old.AlertPercent != 0 || old.FallbackLimitBytes != 0 || !old.CapacityWarning {
+		t.Fatalf("old clients must get their original representation: %+v", old)
+	}
+	current := readFallback("/api/v1/storage/operations?include=fallback_capacity")
+	if current.AlertPercent != 73 || current.FallbackLimitBytes != cfg.Limit || !current.CapacityWarning {
+		t.Fatalf("explicit fallback alert fields are missing: %+v", current)
+	}
 	if replay := call("threshold", command, 200); !reflect.DeepEqual(first, replay) {
 		t.Fatalf("changed replay receipt: first=%+v replay=%+v", first, replay)
 	}
@@ -131,7 +157,7 @@ func TestStorageFallbackAlertHTTPAuthorizationAndReplay(t *testing.T) {
 		t.Fatalf("accepted warning on a contributed drive: %v", err)
 	}
 
-	fallbackAlertEffects(t, h, 1)
+	fallbackAlertEffects(t, h, storage.Principal{Issuer: "test", Subject: "operator"}, 1)
 }
 
 func TestStorageFallbackAlertSurvivesLegacyWorkerWriter(t *testing.T) {
@@ -192,7 +218,7 @@ GRANT SELECT,INSERT,UPDATE ON storage.instances TO storage_test_fallback_legacy;
 	if err != nil || json.Unmarshal(raw, &status) != nil || len(status) != 6 {
 		t.Fatalf("local status file contract changed: %s (%v)", raw, err)
 	}
-	fallbackAlertEffects(t, h, 1)
+	fallbackAlertEffects(t, h, h.actor, 1)
 }
 
 func TestStorageFallbackAlertSerializesAndRollsBackWithAudit(t *testing.T) {
@@ -214,7 +240,7 @@ func TestStorageFallbackAlertSerializesAndRollsBackWithAudit(t *testing.T) {
 	if first != nil || !errors.Is(second, storage.ErrStale) {
 		t.Fatalf("competing revisions: %v, %v", first, second)
 	}
-	fallbackAlertEffects(t, h, 1)
+	fallbackAlertEffects(t, h, h.actor, 1)
 	committed := fallbackInstance(t, h, cfg.ID)
 	if _, err := h.admin.Exec(`ALTER TABLE storage.audit ADD CONSTRAINT test_reject_alert CHECK (data->'event'->>'type' <> 'storage.instance.fallback_alert.v1') NOT VALID`); err != nil {
 		t.Fatal(err)
@@ -227,14 +253,14 @@ func TestStorageFallbackAlertSerializesAndRollsBackWithAudit(t *testing.T) {
 	if current := fallbackInstance(t, h, cfg.ID); !reflect.DeepEqual(current, committed) {
 		t.Fatalf("audit failure committed projection: %+v", current)
 	}
-	fallbackAlertEffects(t, h, 1)
+	fallbackAlertEffects(t, h, h.actor, 1)
 	if _, err := h.admin.Exec(`ALTER TABLE storage.audit DROP CONSTRAINT test_reject_alert`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.s.CommandInstance(h.ctx, h.actor, cfg.ID, "retry-after-audit", command); err != nil {
 		t.Fatal("failure persisted the idempotency response", err)
 	}
-	fallbackAlertEffects(t, h, 2)
+	fallbackAlertEffects(t, h, h.actor, 2)
 	for _, query := range []string{
 		`UPDATE storage.fallback_alert_revisions SET alert_percent=50`,
 		`DELETE FROM storage.fallback_alert_revisions`,
@@ -247,22 +273,24 @@ func TestStorageFallbackAlertSerializesAndRollsBackWithAudit(t *testing.T) {
 	}
 }
 
-func fallbackAlertEffects(t *testing.T, h *harness, want int) {
+func fallbackAlertEffects(t *testing.T, h *harness, actor storage.Principal, want int) {
 	t.Helper()
-	for _, query := range []string{
-		`SELECT count(*) FROM storage.fallback_alert_revisions`,
-		`SELECT count(*) FROM storage.audit WHERE data->'event'->>'type'=$1
- AND data->'actor'->>'issuer'='test-issuer' AND data->'actor'->>'subject'='operator'
+	for _, check := range []struct {
+		table string
+		query string
+		args  []any
+	}{
+		{table: "revisions", query: `SELECT count(*) FROM storage.fallback_alert_revisions`},
+		{table: "audit", query: `SELECT count(*) FROM storage.audit WHERE data->'event'->>'type'=$1
+ AND data->'actor'->>'issuer'=$2 AND data->'actor'->>'subject'=$3
  AND data->'event'->>'subject'='instance/cos-fallback' AND data->'event'->>'time' IS NOT NULL AND reason=''`,
-		`SELECT count(*) FROM storage.outbox WHERE data->>'type'=$1 AND data->>'subject'='instance/cos-fallback'`,
+			args: []any{fallbackAlertEvent, actor.Issuer, actor.Subject}},
+		{table: "outbox", query: `SELECT count(*) FROM storage.outbox WHERE data->>'type'=$1 AND data->>'subject'='instance/cos-fallback'`,
+			args: []any{fallbackAlertEvent}},
 	} {
 		var count int
-		args := []any(nil)
-		if query != `SELECT count(*) FROM storage.fallback_alert_revisions` {
-			args = append(args, fallbackAlertEvent)
-		}
-		if err := h.admin.QueryRow(query, args...).Scan(&count); err != nil || count != want {
-			t.Fatalf("alert side effects: count=%d want=%d err=%v", count, want, err)
+		if err := h.admin.QueryRow(check.query, check.args...).Scan(&count); err != nil || count != want {
+			t.Fatalf("alert %s: count=%d want=%d err=%v", check.table, count, want, err)
 		}
 	}
 }

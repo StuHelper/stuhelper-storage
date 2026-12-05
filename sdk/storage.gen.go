@@ -483,6 +483,21 @@ func (e ReplaceContributionAdmissionPolicyParamsInclude) Valid() bool {
 	}
 }
 
+// Defines values for StorageOperationsParamsInclude.
+const (
+	FallbackCapacity StorageOperationsParamsInclude = "fallback_capacity"
+)
+
+// Valid indicates whether the value is a known member of the StorageOperationsParamsInclude enum.
+func (e StorageOperationsParamsInclude) Valid() bool {
+	switch e {
+	case FallbackCapacity:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageOperationsParamsObjectFilter.
 const (
 	All         StorageOperationsParamsObjectFilter = "all"
@@ -848,7 +863,7 @@ type InstanceHealth struct {
 	AccountHint *string `json:"account_hint,omitempty"`
 	Adapter     *string `json:"adapter,omitempty"`
 
-	// AlertPercent Effective allocation warning threshold percentage. Present only on the private COS fallback.
+	// AlertPercent Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
 	AlertPercent           *int      `json:"alert_percent,omitempty"`
 	AuthorizationExpiresAt time.Time `json:"authorization_expires_at"`
 	AvailableBytes         int64     `json:"available_bytes"`
@@ -856,7 +871,7 @@ type InstanceHealth struct {
 	// CapacityWarning The separately capped fallback allocation is at or above its alert threshold.
 	CapacityWarning *bool `json:"capacity_warning,omitempty"`
 
-	// FallbackLimitBytes COS fallback hard allocation used as the denominator for the warning. Present only on the private COS fallback.
+	// FallbackLimitBytes Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
 	FallbackLimitBytes *int64    `json:"fallback_limit_bytes,omitempty"`
 	Id                 string    `json:"id"`
 	LimitBytes         int64     `json:"limit_bytes"`
@@ -1240,6 +1255,8 @@ type AttachReferenceParams struct {
 
 // StorageOperationsParams defines parameters for StorageOperations.
 type StorageOperationsParams struct {
+	// Include Request the effective COS fallback warning threshold and the denominator for its capacity warning.
+	Include       *StorageOperationsParamsInclude      `form:"include,omitempty" json:"include,omitempty"`
 	After         *string                              `form:"after,omitempty" json:"after,omitempty"`
 	Limit         *int                                 `form:"limit,omitempty" json:"limit,omitempty"`
 	FailuresAfter *string                              `form:"failures_after,omitempty" json:"failures_after,omitempty"`
@@ -1248,6 +1265,9 @@ type StorageOperationsParams struct {
 	FailureKind   *StorageOperationsParamsFailureKind  `form:"failure_kind,omitempty" json:"failure_kind,omitempty"`
 	ErrorCode     *string                              `form:"error_code,omitempty" json:"error_code,omitempty"`
 }
+
+// StorageOperationsParamsInclude defines parameters for StorageOperations.
+type StorageOperationsParamsInclude string
 
 // StorageOperationsParamsObjectFilter defines parameters for StorageOperations.
 type StorageOperationsParamsObjectFilter string
@@ -4279,6 +4299,18 @@ func NewStorageOperationsRequest(server string, params *StorageOperationsParams)
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.After != nil {
 

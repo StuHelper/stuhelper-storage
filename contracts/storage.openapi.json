@@ -1616,6 +1616,17 @@
         ],
         "parameters": [
           {
+            "name": "include",
+            "in": "query",
+            "description": "Request the effective COS fallback warning threshold and the denominator for its capacity warning.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fallback_capacity"
+              ]
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "schema": {
@@ -5007,13 +5018,13 @@
             "format": "int64",
             "minimum": 1,
             "maximum": 9007199254740991,
-            "description": "COS fallback hard allocation used as the denominator for the warning. Present only on the private COS fallback."
+            "description": "Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity."
           },
           "alert_percent": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "Effective allocation warning threshold percentage. Present only on the private COS fallback."
+            "description": "Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity."
           }
         }
       },
