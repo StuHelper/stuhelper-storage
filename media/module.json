@@ -1,0 +1,146 @@
+{
+  "id": "media",
+  "implementation": "library",
+  "interface_version": 1,
+  "required": [
+    "storage"
+  ],
+  "optional": [],
+  "specifications": [
+    "docs/spec/media.md"
+  ],
+  "scenario_tests": {
+    "MEDIA-01": [
+      "integration_test.go#TestValidationExpiryAndConcurrentIdempotency",
+      "integration_test.go#TestUploadIdempotencyKeyAndVerifyingReconciliation",
+      "integration_test.go#TestSweepRespectsActiveUploadLeaseAndConcurrentCancelRejectsUpload",
+      "document_test.go#TestDocumentTypeValidation",
+      "integration_test.go#TestReplayExpiryAndReleasedHistory"
+    ],
+    "MEDIA-02": [
+      "integration_test.go#TestUploadQuarantineApprovalAndReferenceLifecycle",
+      "integration_test.go#TestCleanedQuotaAndLiveReferenceLimit",
+      "integration_test.go#TestDeletedFileRetiresAfterAllVersionsClean"
+    ],
+    "MEDIA-03": [
+      "integration_test.go#TestImmutableVersionsOwnershipAndCurrentBusinessAuthorization"
+    ],
+    "MEDIA-04": [
+      "integration_test.go#TestRecoveryDoesNotDuplicateContentOrPublishFromStaleConsent",
+      "integration_test.go#TestStaleUploadFinishCannotOverwriteApprovedOrPublishedVersion",
+      "integration_test.go#TestCleanupBackoffAndBlockedEvidence",
+      "integration_test.go#TestMetadataOperationDrainsOnClose",
+      "integration_test.go#TestUploadLeaseConcurrencyAndReviewDownloadBoundaries"
+    ],
+    "MEDIA-05": [
+      "integration_test.go#TestDatabaseIsolationAtomicAuditAndDeleteWithReferences",
+      "integration_test.go#TestOutboxPreservesWriteOrder",
+      "integration_test.go#TestReferenceEventContextAndExcludedSubjects",
+      "integration_test.go#TestOutboxMigrationAndCommitNotification",
+      "integration_test.go#TestReviewAuditAndFileEnableEvent",
+      "integration_test.go#TestRuntimeRejectsAuditTruncate",
+      "integration_test.go#TestRuntimeRejectsSchemaOwnerMembership"
+    ],
+    "MEDIA-06": [
+      "http_test.go#TestHTTPGeneratedSDKRejectsUntrustedFieldsAndProtectsContent",
+      "http_test.go#TestPortableFilenamesAndRouting",
+      "http_test.go#TestConnectionDeadlineClearedAfterRequest",
+      "http_test.go#TestHTTPReuseLifecycleArchiveAbortAndPayloadLimits",
+      "http_test.go#TestCheckWithPostgresScriptBinaryResolution"
+    ],
+    "MEDIA-07": [
+      "integration_test.go#TestLostCreateAfterReplayWindowExpiresCleansOriginalObject"
+    ],
+    "MEDIA-08": [
+      "archive_test.go#TestArchiveManifestCurrentRightsAndSingleTransferSlot",
+      "integration_test.go#TestManifestUsesOneSnapshot",
+      "archive_test.go#TestArchivePreservesLegacyNameInManifest"
+    ],
+    "MEDIA-09": [
+      "archive_test.go#TestFileListOwnerCursorAndCurrentPermission",
+      "archive_test.go#TestUnapprovedQuarantineAndMultiVersionProtectionAuthorization",
+      "integration_test.go#TestMetadataReadsUseCommittedSnapshotsDuringWriteLock",
+      "http_test.go#TestHTTPListFilesSummaryOrderAndFilters",
+      "archive_test.go#TestListCursorUsesMigratedTimestamp"
+    ],
+    "MEDIA-10": [
+      "archive_test.go#TestQuarantinedReviewDownloadRequiresSeparateCurrentPermission",
+      "archive_test.go#TestUnapprovedQuarantineAndMultiVersionProtectionAuthorization",
+      "http_test.go#TestHTTPReviewAndBodyLimits",
+      "integration_test.go#TestUploadLeaseConcurrencyAndReviewDownloadBoundaries"
+    ],
+    "MEDIA-11": [
+      "reuse_test.go#TestReuseSelectionReadsFilesWithCandidateVersions",
+      "reuse_test.go#TestOwnContentReuseKeepsIndependentApprovalAndReferences",
+      "reuse_test.go#TestDigestAloneCannotReuseAnotherOwnersFile",
+      "integration_test.go#TestReusePlanStartsWithOwner"
+    ],
+    "MEDIA-12": [
+      "reuse_test.go#TestReuseRequiresCurrentSourceRightsAndProfile",
+      "reuse_test.go#TestReuseLostResponseAndRestartDoNotResendOrApprove",
+      "reuse_test.go#TestCancelledReuseReleasesOnlyTheNewHandle",
+      "http_test.go#TestHTTPReuseReturnsDurableSession"
+    ],
+    "MEDIA-13": [
+      "integration_test.go#TestVersionRejectionReasonCleanupAndPendingApprovalRetention",
+      "http_test.go#TestHTTPRejectVersionIdempotencyAndValidation",
+      "integration_test.go#TestRepeatedBindingsRespectHandleLifetime"
+    ],
+    "MEDIA-14": [
+      "integration_test.go#TestResumableChunkUploadAndProfileCatalog",
+      "http_test.go#TestHTTPResumableUploadAndProfileCatalog",
+      "integration_test.go#TestRestartedUploadRevalidatesReplacementPrefix",
+      "upload_recovery_test.go#TestFinalChunkReplayReconcilesOriginalStorageHandle",
+      "upload_recovery_test.go#TestFinalChunkReplaysOnlyWhenStorageDidNotAcceptBytes",
+      "staging_test.go#TestStagingReservationAndFileLimit"
+    ],
+    "MEDIA-15": [
+      "http_test.go#TestHTTPDownloadConditionalRangeInlineAndCustomArchiveFilename"
+    ],
+    "MEDIA-16": [
+      "integration_test.go#TestOperationsBacklogBlockedRetryBoundedPruneAndReadiness",
+      "retention_sweep_test.go#TestRetentionFailureDoesNotDelayOtherExpiredVersions",
+      "retention_sweep_test.go#TestSweepPreservesQueuedJobAvailability",
+      "http_test.go#TestHTTPOperationsRetryPruneAndTraceObservation"
+    ],
+    "MEDIA-17": [
+      "integration_test.go#TestUnconfirmedStorageWriteReturnsVerifyingUpload",
+      "http_test.go#TestHTTPStructuredErrorCodesLimitsAndRetryAfter"
+    ],
+    "MEDIA-18": [
+      "integration_test.go#TestRetainedSourceSurvivesReleaseAndRestoresWithFreshPublication",
+      "retention_sweep_test.go#TestRetainedExpiredApprovalStillAdvancesToPublication"
+    ],
+    "MEDIA-INTAKE-01": [
+      "integration_test.go#TestAdmissionRejectsBeforeSessionAndSameRequestResumes"
+    ],
+    "MEDIA-INTAKE-02": [
+      "upload_policy_test.go#TestCurrentUploadPolicyBoundsFreshRequestsAndKeepsPendingUploads",
+      "upload_policy_test.go#TestPendingReservationRespectsCurrentDeploymentCeiling"
+    ],
+    "MEDIA-POLICY-01": [
+      "operational_policy_test.go#TestOperationalPolicyPersistsAuditsAndGatesOnlyNewUploads",
+      "operational_policy_test.go#TestOperationalArchivePolicyPreservesAcceptedPackages",
+      "operational_policy_test.go#TestHTTPOperationalPolicyRequiresRevisionAndRejectsReason"
+    ],
+    "MEDIA-UPLOAD-PURPOSE-01": [
+      "purpose_policy_test.go#TestNonResourcePurposeLimitsOnlyApplyToNewUploads"
+    ],
+    "MEDIA-LIFECYCLE-01": [
+      "lifecycle_policy_test.go#TestLifecyclePolicyOnlyChangesNewVersions",
+      "lifecycle_policy_test.go#TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits"
+    ],
+    "RET-13": [
+      "reuse_test.go#TestSharedHandleCleanupRetentionPreservesHeldVersionAndOtherHandle"
+    ],
+    "GUARD-07": [
+      "download_guard_test.go#TestDownloadGuardMetersRangesAliasesAndArchives",
+      "download_guard_test.go#TestDownloadGuardAbortedTransferCountsWrittenBytes"
+    ],
+    "MEDIA-19": [
+      "profile_avatar_review_test.go#TestProfileAvatarScreeningPrecedesHumanReviewAcrossUploadPaths",
+      "profile_avatar_review_test.go#TestProfileAvatarReviewHTTPPermissionPaginationAndMigration",
+      "profile_avatar_review_test.go#TestProfileAvatarScreeningRaceCannotPublishCancelledVersion"
+    ]
+  }
+}

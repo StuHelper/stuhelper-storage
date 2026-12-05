@@ -1,0 +1,4015 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StuHelper Media API",
+    "version": "1.1.0",
+    "description": "Authenticated logical files and immutable versions. Server-owned purpose profiles select quarantine and publication protection. Upload, approval, business reference publication and storage readiness are separate gates. No provider locator or credential is exposed."
+  },
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/media/admin/policy": {
+      "get": {
+        "operationId": "GetOperationalPolicy",
+        "description": "Returns current Media quotas and their deployment ceilings. Requires the global media.policy.manage capability.",
+        "responses": {
+          "200": {
+            "description": "Current policy and deployment ceilings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      },
+      "put": {
+        "operationId": "SetOperationalPolicy",
+        "description": "Updates the five operating quotas at the current revision. New work uses the committed policy. Started uploads and admitted packs remain usable under their original admission and current permissions. Requires the global media.policy.manage capability.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationalPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current policy and revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "description": "Stale revision or idempotency key conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/admin/lifecycle-policy": {
+      "get": {
+        "operationId": "GetLifecyclePolicy",
+        "description": "Returns the deployed or current revision of the lifetime policy for new uploads. Requires media.policy.manage at platform scope.",
+        "responses": {
+          "200": {
+            "description": "Current lifecycle policy for future versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      },
+      "put": {
+        "operationId": "SetLifecyclePolicy",
+        "description": "Updates lifetimes for newly created versions only. Keeps existing deadlines and leases. Upload lifetime cannot exceed unreferenced lifetime, which cannot exceed the pending approval lifetime. Requires media.policy.manage at platform scope.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecyclePolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current lifecycle policy for future versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecyclePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/profiles": {
+      "get": {
+        "operationId": "ListProfiles",
+        "description": "Lists authorized purposes and their effective upload limits. Current business upload rules may narrow the server-managed purpose profile. Archive limits and the lifetime reported for a new upload reflect the current Media policies.",
+        "responses": {
+          "200": {
+            "description": "Authorized upload purposes and package limits for the current user without internal storage classifications.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileCatalog"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/uploads": {
+      "post": {
+        "operationId": "CreateUpload",
+        "description": "A new upload reservation must meet current purpose limits. New sessions also check current operating limits on unfinished uploads, files per account and versions per file. An authorized replay keeps its original request. Creating a session from a prior reservation still requires the current deployment limits.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/uploads/{id}": {
+      "get": {
+        "operationId": "GetUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "CancelUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/uploads/{id}/content": {
+      "put": {
+        "operationId": "UploadContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "AppendUploadContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "in": "header",
+            "name": "Upload-Offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current upload progress or completed verification state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/files/{id}": {
+      "get": {
+        "operationId": "GetFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeleteFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/files/{id}/state": {
+      "put": {
+        "operationId": "SetFileState",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileState"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/versions/{id}": {
+      "get": {
+        "operationId": "GetVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/versions/{id}/approval": {
+      "post": {
+        "operationId": "ApproveVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/versions/{id}/rejection": {
+      "post": {
+        "operationId": "RejectVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rejected version state or replay result. Pending references are released and cleanup is scheduled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/versions/{id}/references": {
+      "post": {
+        "operationId": "AttachReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Binding"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/references/{id}": {
+      "get": {
+        "operationId": "GetReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-stuhelper-guard-category": "resource.meta",
+        "x-stuhelper-guard-admission": "session"
+      },
+      "delete": {
+        "operationId": "ReleaseReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/references/{id}/publication": {
+      "post": {
+        "operationId": "PublishReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/references/{id}/content": {
+      "head": {
+        "operationId": "HeadReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "disposition",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "attachment",
+                "inline"
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Metadata headers for currently authorized reference content.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Content unchanged for a currently authorized caller.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "401": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "403": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "404": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "409": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "410": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "413": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "422": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "503": {
+            "description": "HEAD failure; HTTP status only."
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            }
+          }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
+      },
+      "get": {
+        "operationId": "DownloadReference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "disposition",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "attachment",
+                "inline"
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Range",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Verified byte range for an active authorized reference.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Content unchanged for a currently authorized caller.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Unsatisfiable byte range",
+            "headers": {
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
+      }
+    },
+    "/api/v1/media/files": {
+      "get": {
+        "operationId": "ListFiles",
+        "description": "Current user files only. Every item is checked against current permission. Cursor follows scanned rows, including denied rows.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "in": "query",
+            "name": "purpose",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "$ref": "#/components/schemas/VersionState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/review/profile-avatars": {
+      "get": {
+        "operationId": "ListPendingProfileAvatarReviews",
+        "description": "Lists verified profile avatars that are awaiting approval in the currently configured avatar protection scope. Requires current media.versions.review authorization for the collection and each returned version. Ordered oldest first by file creation time and then by version identifier. IDs, byte sizes and media types identify versions for existing review operations.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "description": "Continuation cursor returned by this operation. Omit on the first page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized pending avatar page. An authorized empty queue returns an empty items array.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingProfileAvatarReviewPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/archives/manifest": {
+      "post": {
+        "operationId": "ArchiveManifest",
+        "description": "Uses current archive limits at admission. Current access to each reference is required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current state or replay result. Pending publication does not grant access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveManifest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-stuhelper-guard-category": "resource.meta",
+        "x-stuhelper-guard-admission": "session"
+      }
+    },
+    "/api/v1/media/archives/content": {
+      "post": {
+        "operationId": "DownloadArchive",
+        "description": "Uses current archive limits at admission. Current access to each reference is required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ZIP with collision-safe file paths and manifest.json. Permissions rechecked for each entry and before finalizing. Interrupted archives must be discarded.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
+      }
+    },
+    "/api/v1/media/versions/{id}/review-content": {
+      "get": {
+        "operationId": "DownloadReviewContent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified review content.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "404": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "410": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "422": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "429": {
+            "description": "Read or download quota exceeded. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the request can be retried."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires current media.versions.review authorization before the first byte. Returns verified content as an attachment.",
+        "x-stuhelper-guard-category": "resource.download",
+        "x-stuhelper-guard-admission": "session"
+      }
+    },
+    "/api/v1/media/operations": {
+      "get": {
+        "operationId": "GetOperations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "query",
+            "name": "failures_after",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized queue and outbox backlog snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/operations/jobs/{version_id}/retry": {
+      "post": {
+        "operationId": "RetryJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Requeued blocked job or replay result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobFailure"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/operations/prune": {
+      "post": {
+        "operationId": "PruneHistory",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PruneRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bounded deletion count of expired replays and delivered outbox rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PruneResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/profiles/{purpose}/intake": {
+      "get": {
+        "operationId": "GetUploadIntake",
+        "description": "Checks the proposed size against current upload limits and consults storage placement when the size is allowed.",
+        "responses": {
+          "200": {
+            "description": "Whether an upload of the proposed size can be accepted for the authorized purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntake"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sanitized failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purpose",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": true,
+            "description": "File size in bytes for the current placement estimate.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 1073741824
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/media/admin/upload-purposes": {
+      "get": {
+        "operationId": "listPurposePolicies",
+        "description": "Lists configured non-resource Media upload purposes and their current and deployed limits. Requires platform media.policy.manage. Revision zero denotes deployment values.",
+        "responses": {
+          "200": {
+            "description": "Current policy and deployment ceilings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurposePolicyViewList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    },
+    "/api/v1/media/admin/upload-purposes/{purpose}": {
+      "put": {
+        "operationId": "setPurposePolicy",
+        "description": "Changes new upload admission for an installed non-resource purpose within its deployment ceilings. Existing uploads retain their accepted parameters. Requires platform media.policy.manage, current revision and idempotency key.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurposePolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current policy and revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurposePolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "401": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "403": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "409": {
+            "description": "Stale revision or idempotency key conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/SanitizedFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/RetryableFailure"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "SanitizedFailure": {
+        "description": "Sanitized failure",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "RetryableFailure": {
+        "description": "A failed content transfer with media_upload_result_unconfirmed is being reconciled. Read the existing upload status before retrying.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ProfileSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "module",
+          "allowed_types",
+          "max_size"
+        ],
+        "properties": {
+          "purpose": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "allowed_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "ProfileCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profiles",
+          "upload_ttl_seconds",
+          "max_archive_files",
+          "max_archive_bytes"
+        ],
+        "properties": {
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileSummary"
+            }
+          },
+          "upload_ttl_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 60
+          },
+          "max_archive_files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "max_archive_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "retry_after_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "Version": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_id",
+          "number",
+          "revision",
+          "upload_id",
+          "filename",
+          "content_type",
+          "size",
+          "uploaded_bytes",
+          "sha256",
+          "state",
+          "approved",
+          "upload_expires_at",
+          "retain_until",
+          "cleanup_complete",
+          "error_code"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "upload_id": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/VersionState"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "upload_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retain_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cleanup_complete": {
+            "type": "boolean",
+            "description": "This version has released its storage handle. Shared bytes remain while other handles use them. If this is the final handle, true requires physical cleanup to finish."
+          },
+          "error_code": {
+            "$ref": "#/components/schemas/VersionErrorCode"
+          },
+          "rejection_reason": {
+            "$ref": "#/components/schemas/RejectionReason"
+          },
+          "reused": {
+            "type": "boolean",
+            "description": "True when this independent version uses a verified prior upload without sending client file bytes. It still requires its own business approval. While verifying, query the upload status and do not send file bytes."
+          }
+        }
+      },
+      "VersionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_id",
+          "number",
+          "revision",
+          "upload_id",
+          "filename",
+          "content_type",
+          "size",
+          "uploaded_bytes",
+          "sha256",
+          "state",
+          "approved",
+          "upload_expires_at",
+          "retain_until",
+          "cleanup_complete",
+          "error_code",
+          "storage_state",
+          "healthy",
+          "desired"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "upload_id": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/VersionState"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "upload_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retain_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cleanup_complete": {
+            "type": "boolean",
+            "description": "This version has released its storage handle. Shared bytes remain while other handles use them. If this is the final handle, true requires physical cleanup to finish."
+          },
+          "error_code": {
+            "$ref": "#/components/schemas/VersionErrorCode"
+          },
+          "rejection_reason": {
+            "$ref": "#/components/schemas/RejectionReason"
+          },
+          "storage_state": {
+            "$ref": "#/components/schemas/StorageState"
+          },
+          "healthy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "desired": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reused": {
+            "type": "boolean",
+            "description": "True when this independent version uses a verified prior upload without sending client file bytes. It still requires its own business approval. While verifying, query the upload status and do not send file bytes."
+          }
+        }
+      },
+      "FileView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "purpose",
+          "disabled",
+          "deleting",
+          "revision",
+          "created_at",
+          "versions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "deleting": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Version"
+            }
+          }
+        }
+      },
+      "Reference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_id",
+          "version_id",
+          "module",
+          "resource_id",
+          "state",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UploadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "filename",
+          "content_type",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "file_id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "reuse_existing": {
+            "type": "boolean",
+            "description": "Attempt to reuse a completed upload owned by the current user with the same purpose, configured protection, content type, size and SHA-256. A different user digest alone never skips upload. Omission disables reuse."
+          }
+        }
+      },
+      "RejectionReason": {
+        "type": "string",
+        "enum": [
+          "copyright_violation",
+          "wrong_course",
+          "unreadable_content",
+          "duplicate_content",
+          "policy_violation"
+        ]
+      },
+      "RejectionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/RejectionReason"
+          }
+        }
+      },
+      "Binding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "module",
+          "resource_id"
+        ],
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "FileState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "disabled"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FilePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/File"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "ArchiveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "references"
+        ],
+        "properties": {
+          "references": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "filename": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      },
+      "ArchiveEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reference_id",
+          "version_id",
+          "path",
+          "filename",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "reference_id": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "ArchiveManifest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entries",
+          "total_size",
+          "estimated_zip_bytes"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveEntry"
+            }
+          },
+          "total_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "estimated_zip_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "VersionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "number",
+          "filename",
+          "content_type",
+          "size",
+          "state",
+          "approved",
+          "error_code"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "File": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "purpose",
+          "disabled",
+          "deleting",
+          "revision",
+          "created_at",
+          "version_count",
+          "latest_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "deleting": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "latest_version": {
+            "$ref": "#/components/schemas/VersionSummary"
+          }
+        }
+      },
+      "VersionState": {
+        "type": "string",
+        "enum": [
+          "created",
+          "uploading",
+          "verifying",
+          "awaiting_approval",
+          "approved",
+          "ready",
+          "cancelled",
+          "expired",
+          "rejected",
+          "deleting",
+          "deleted"
+        ]
+      },
+      "ReferenceState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "publishing",
+          "active",
+          "released"
+        ]
+      },
+      "StorageState": {
+        "type": "string",
+        "enum": [
+          "",
+          "pending",
+          "ready",
+          "degraded",
+          "unavailable",
+          "deleting",
+          "deleted"
+        ]
+      },
+      "VersionErrorCode": {
+        "type": "string",
+        "enum": [
+          "",
+          "media_integrity_failed",
+          "media_content_type_rejected",
+          "media_upload_expired",
+          "media_upload_result_unconfirmed",
+          "media_unavailable",
+          "media_permission_denied",
+          "media_conflict",
+          "media_capacity_unavailable",
+          "media_transfer_busy"
+        ]
+      },
+      "ProblemCode": {
+        "type": "string",
+        "enum": [
+          "authentication_required",
+          "media_invalid_input",
+          "media_filename_invalid",
+          "media_type_not_allowed",
+          "media_permission_denied",
+          "media_not_found",
+          "media_conflict",
+          "media_upload_expired",
+          "media_upload_too_large",
+          "media_archive_too_large",
+          "media_integrity_failed",
+          "media_content_type_rejected",
+          "media_open_uploads_limit",
+          "media_file_limit_exceeded",
+          "media_version_limit_exceeded",
+          "media_reference_limit_exceeded",
+          "media_transfer_busy",
+          "media_capacity_unavailable",
+          "media_unavailable",
+          "method_not_allowed",
+          "media_storage_replica_shortage",
+          "media_storage_replica_space",
+          "media_upload_result_unconfirmed",
+          "media_storage_restricted_encryption_unavailable",
+          "media_download_limited"
+        ]
+      },
+      "JobTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pending",
+          "running",
+          "blocked",
+          "oldest_pending_age_seconds"
+        ],
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "running": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "blocked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "oldest_pending_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldest_pending_age_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OutboxStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pending",
+          "oldest_pending_age_seconds"
+        ],
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "oldest_pending_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldest_pending_age_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "JobFailure": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version_id",
+          "state",
+          "generation",
+          "attempts",
+          "error_code",
+          "available_at"
+        ],
+        "properties": {
+          "version_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Operations": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generated_at",
+          "jobs",
+          "outbox",
+          "failures",
+          "failures_next_cursor"
+        ],
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/JobTotals"
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/OutboxStatus"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobFailure"
+            }
+          },
+          "failures_next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "RetryJobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generation"
+        ],
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "PruneRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limit"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "PruneResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deleted_replays",
+          "deleted_events"
+        ],
+        "properties": {
+          "deleted_replays": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deleted_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "OperationalLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_open_uploads",
+          "max_files_per_owner",
+          "max_versions",
+          "max_archive_files",
+          "max_archive_bytes"
+        ],
+        "properties": {
+          "max_open_uploads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Concurrent unfinished uploads per account."
+          },
+          "max_files_per_owner": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Current logical files per account."
+          },
+          "max_versions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Cumulative immutable versions per logical file."
+          },
+          "max_archive_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "File count per newly admitted ZIP."
+          },
+          "max_archive_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824,
+            "description": "Total uncompressed bytes per newly admitted ZIP."
+          }
+        }
+      },
+      "OperationalPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "max_open_uploads",
+          "max_files_per_owner",
+          "max_versions",
+          "max_archive_files",
+          "max_archive_bytes"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current policy revision. A write increments this value."
+          },
+          "max_open_uploads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Concurrent unfinished uploads per account."
+          },
+          "max_files_per_owner": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Current logical files per account."
+          },
+          "max_versions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Cumulative immutable versions per logical file."
+          },
+          "max_archive_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "File count per newly admitted ZIP."
+          },
+          "max_archive_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824,
+            "description": "Total uncompressed bytes per newly admitted ZIP."
+          }
+        }
+      },
+      "OperationalPolicyView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/OperationalPolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/OperationalLimits"
+          }
+        }
+      },
+      "LifecyclePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current revision. A write increments this value."
+          },
+          "upload_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "New upload lifetime in seconds."
+          },
+          "unreferenced_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Initial unreferenced lifetime for a new version, in seconds."
+          },
+          "pending_approval_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Lifetime snapshotted for each new version, applied when a version is bound for review and capped at the original storage handle deadline."
+          }
+        },
+        "required": [
+          "revision",
+          "upload_ttl_seconds",
+          "unreferenced_ttl_seconds",
+          "pending_approval_ttl_seconds"
+        ]
+      },
+      "UploadIntake": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "bhpan",
+              "mixed",
+              "cos_only",
+              "paused"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "storage_replica_shortage",
+              "storage_replica_space",
+              "file_too_large",
+              "storage_restricted_encryption_unavailable"
+            ]
+          }
+        }
+      },
+      "PendingProfileAvatarReview": {
+        "type": "object",
+        "required": [
+          "id",
+          "content_type",
+          "size",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Media version identifier used by review-content and the existing decision operations."
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the logical file was created, in UTC."
+          }
+        }
+      },
+      "PendingProfileAvatarReviewPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingProfileAvatarReview"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Continuation cursor. Omitted when there is no next page."
+          }
+        }
+      },
+      "PurposeUploadLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowed_types",
+          "max_size"
+        ],
+        "properties": {
+          "allowed_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "max_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824
+          }
+        }
+      },
+      "PurposePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "allowed_types",
+          "max_size"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "allowed_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "max_size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 1073741824
+          }
+        }
+      },
+      "PurposePolicyView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "module",
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PurposePolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/PurposeUploadLimits"
+          }
+        }
+      },
+      "PurposePolicyViewList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/PurposePolicyView"
+            }
+          }
+        }
+      }
+    }
+  }
+}

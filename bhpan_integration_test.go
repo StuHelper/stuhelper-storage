@@ -15,7 +15,7 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	protocol "github.com/StuHelper/stuhelper-storage-bhpan"
+	protocol "github.com/StuHelper/stuhelper-storage/bhpan"
 	"github.com/StuHelper/stuhelper-storage/drivers/bhpan"
 	"github.com/StuHelper/stuhelper-storage/executor"
 )
