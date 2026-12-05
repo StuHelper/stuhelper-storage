@@ -801,6 +801,19 @@ type CustodyResume struct {
 	Revision  int64  `json:"revision"`
 }
 
+// CustodyTermPolicy defines model for CustodyTermPolicy.
+type CustodyTermPolicy struct {
+	HardMaxTermSeconds int64 `json:"hard_max_term_seconds"`
+	MaxTermSeconds     int64 `json:"max_term_seconds"`
+	Revision           int64 `json:"revision"`
+}
+
+// CustodyTermPolicyUpdate defines model for CustodyTermPolicyUpdate.
+type CustodyTermPolicyUpdate struct {
+	ExpectedRevision int64 `json:"expected_revision"`
+	MaxTermSeconds   int64 `json:"max_term_seconds"`
+}
+
 // Instance defines model for Instance.
 type Instance struct {
 	AccountDomain string      `json:"account_domain"`
@@ -1191,6 +1204,11 @@ type ListCustodyOperationsParams struct {
 	After *string `form:"after,omitempty" json:"after,omitempty"`
 }
 
+// SetAdminCustodyTermPolicyParams defines parameters for SetAdminCustodyTermPolicy.
+type SetAdminCustodyTermPolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // DeleteOwnCustodyParams defines parameters for DeleteOwnCustody.
 type DeleteOwnCustodyParams struct {
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
@@ -1309,6 +1327,9 @@ type ApplyContributionControlJSONRequestBody = ContributionControl
 
 // CreateCustodyJSONRequestBody defines body for CreateCustody for application/json ContentType.
 type CreateCustodyJSONRequestBody = CustodyRequest
+
+// SetAdminCustodyTermPolicyJSONRequestBody defines body for SetAdminCustodyTermPolicy for application/json ContentType.
+type SetAdminCustodyTermPolicyJSONRequestBody = CustodyTermPolicyUpdate
 
 // ResumeCustodyOperationJSONRequestBody defines body for ResumeCustodyOperation for application/json ContentType.
 type ResumeCustodyOperationJSONRequestBody = CustodyResume
@@ -1520,6 +1541,23 @@ type ClientInterface interface {
 	//
 	// Storage custody only. No contribution consent, admission expansion, or secret readback. Password input is write-only and excluded from logs. Original request IDs are retained for recovery.
 	ListCustodyOperations(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAdminCustodyTermPolicy performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+	//
+	// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+	GetAdminCustodyTermPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetAdminCustodyTermPolicyWithBody performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicyWithBody(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetAdminCustodyTermPolicy performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicy(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResumeCustodyOperationWithBody performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
 	// with any type of body and a specified content type.
@@ -1967,6 +2005,53 @@ func (c *Client) CreateCustody(ctx context.Context, params *CreateCustodyParams,
 // Storage custody only. No contribution consent, admission expansion, or secret readback. Password input is write-only and excluded from logs. Original request IDs are retained for recovery.
 func (c *Client) ListCustodyOperations(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListCustodyOperationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAdminCustodyTermPolicy performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+//
+// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+func (c *Client) GetAdminCustodyTermPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAdminCustodyTermPolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetAdminCustodyTermPolicyWithBody performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *Client) SetAdminCustodyTermPolicyWithBody(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetAdminCustodyTermPolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetAdminCustodyTermPolicy performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *Client) SetAdminCustodyTermPolicy(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetAdminCustodyTermPolicyRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3248,6 +3333,86 @@ func NewListCustodyOperationsRequest(server string, params *ListCustodyOperation
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAdminCustodyTermPolicyRequest constructs an http.Request for the GetAdminCustodyTermPolicy method
+func NewGetAdminCustodyTermPolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/custody/operations/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetAdminCustodyTermPolicyRequest calls the generic SetAdminCustodyTermPolicy builder with application/json body
+func NewSetAdminCustodyTermPolicyRequest(server string, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetAdminCustodyTermPolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewSetAdminCustodyTermPolicyRequestWithBody constructs an http.Request for the SetAdminCustodyTermPolicy method, with any body, and a specified content type
+func NewSetAdminCustodyTermPolicyRequestWithBody(server string, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/custody/operations/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
 	}
 
 	return req, nil
@@ -4837,6 +5002,27 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ListCustodyOperationsWithResponse(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*ListCustodyOperationsResponse, error)
 
+	// GetAdminCustodyTermPolicyWithResponse performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+	//
+	// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAdminCustodyTermPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAdminCustodyTermPolicyResponse, error)
+
+	// SetAdminCustodyTermPolicyWithBodyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetAdminCustodyTermPolicyWithBodyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error)
+
+	// SetAdminCustodyTermPolicyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error)
+
 	// ResumeCustodyOperationWithBodyWithResponse performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -6020,6 +6206,151 @@ func (r ListCustodyOperationsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListCustodyOperationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAdminCustodyTermPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CustodyTermPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON200() *CustodyTermPolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAdminCustodyTermPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAdminCustodyTermPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAdminCustodyTermPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAdminCustodyTermPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetAdminCustodyTermPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CustodyTermPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON200() *CustodyTermPolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SetAdminCustodyTermPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetAdminCustodyTermPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetAdminCustodyTermPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetAdminCustodyTermPolicyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8674,6 +9005,45 @@ func (c *ClientWithResponses) ListCustodyOperationsWithResponse(ctx context.Cont
 	return ParseListCustodyOperationsResponse(rsp)
 }
 
+// GetAdminCustodyTermPolicyWithResponse performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+//
+// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAdminCustodyTermPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.GetAdminCustodyTermPolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAdminCustodyTermPolicyResponse(rsp)
+}
+
+// SetAdminCustodyTermPolicyWithBodyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetAdminCustodyTermPolicyWithBodyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.SetAdminCustodyTermPolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetAdminCustodyTermPolicyResponse(rsp)
+}
+
+// SetAdminCustodyTermPolicyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *ClientWithResponses) SetAdminCustodyTermPolicyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.SetAdminCustodyTermPolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetAdminCustodyTermPolicyResponse(rsp)
+}
+
 // ResumeCustodyOperationWithBodyWithResponse performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -9942,6 +10312,121 @@ func ParseListCustodyOperationsResponse(rsp *http.Response) (*ListCustodyOperati
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAdminCustodyTermPolicyResponse parses an HTTP response from a GetAdminCustodyTermPolicyWithResponse call
+func ParseGetAdminCustodyTermPolicyResponse(rsp *http.Response) (*GetAdminCustodyTermPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAdminCustodyTermPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CustodyTermPolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetAdminCustodyTermPolicyResponse parses an HTTP response from a SetAdminCustodyTermPolicyWithResponse call
+func ParseSetAdminCustodyTermPolicyResponse(rsp *http.Response) (*SetAdminCustodyTermPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetAdminCustodyTermPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CustodyTermPolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
