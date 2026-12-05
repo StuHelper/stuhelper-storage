@@ -1,0 +1,92 @@
+{
+  "id": "storage-bhpan",
+  "implementation": "library",
+  "interface_version": 1,
+  "required": [],
+  "optional": [],
+  "adapters": [
+    "bhpan"
+  ],
+  "specifications": [
+    "docs/spec/bhpan.md"
+  ],
+  "scenario_tests": {
+    "BH-02": [
+      "client_test.go#TestLocalLoginEncryptsCredentials",
+      "auth_redirect_test.go#TestLocalLoginDetectsCaptchaAndMFAResponses",
+      "local_key_test.go#TestLocalPublicKeyOverrideAndScriptOrder",
+      "local_auth_redirect_test.go#TestLocalLoginRedirectTargets"
+    ],
+    "BH-03": [
+      "client_test.go#TestResponseBoundsAndSafeErrors",
+      "client_test.go#TestMalformedMetadataNeverBecomesEmptySuccess",
+      "auth_redirect_test.go#TestLocalLoginDetectsCaptchaAndMFAResponses",
+      "client_resilience_test.go#TestResponseBodyInterruptionAndContextCancellation"
+    ],
+    "BH-04": [
+      "client_test.go#TestMetadataAndFileOperations",
+      "share_security_test.go#TestResolveShareCredentialsCookieAndDirectorySize"
+    ],
+    "BH-05": [
+      "client_test.go#TestTransferCredentialsAndRedirectIsolation",
+      "client_test.go#TestOriginAndGrantValidation",
+      "client_test.go#TestEmptyUploadUsesExplicitLengthAndRejectsData",
+      "transfer_stream_test.go#TestStreamTransfersOutliveRequestTimeoutAndAbortStalls",
+      "transfer_stream_test.go#TestUploadStreamLengthAndSourceErrors",
+      "transfer_stream_test.go#TestDownloadPreservesDestinationWriteErrors",
+      "auth_redirect_test.go#TestObjectStoreRedirectRejected",
+      "client_resilience_test.go#TestGrantHeaderStrictnessAndExpirationDistinctFromSession",
+      "client_test.go#TestStreamLengthMismatchAndConcurrentClose"
+    ],
+    "BH-06": [
+      "protocol_test.go#TestMultipartProtocolAndCompletionFailure",
+      "transfer_stream_test.go#TestUploadStreamLengthAndSourceErrors",
+      "client_resilience_test.go#TestGrantHeaderStrictnessAndExpirationDistinctFromSession"
+    ],
+    "BH-07": [
+      "protocol_test.go#TestShareTokenIsolationAndCRUD",
+      "protocol_test.go#TestSharedDirectoryPreservesScopedChildren",
+      "share_security_test.go#TestShareIDRejectsTraversalAndUnsafeCharacters",
+      "share_security_test.go#TestSharePasswordRedactionAndValidation",
+      "share_security_test.go#TestResolveShareCredentialsCookieAndDirectorySize",
+      "client_resilience_test.go#TestContractValidatorCoversEscapedGNSNonAPIAndAdditionalProps",
+      "contract_test.go#TestAllContractOperationsAndPublicShare"
+    ],
+    "BH-08": [
+      "protocol_test.go#TestOptionalTransferOperations",
+      "transfer_stream_test.go#TestDownloadArchiveRejectsExcessiveEntries",
+      "transfer_stream_test.go#TestCompleteDownloadsRejectPartialContentBeforeWriting",
+      "share_security_test.go#TestSharePasswordRedactionAndValidation",
+      "contract_test.go#TestAllContractOperationsAndPublicShare"
+    ],
+    "BH-09": [
+      "identity_test.go#TestStableIdentityAndMalformedProfile"
+    ],
+    "BH-10": [
+      "metadata_test.go#TestFileMetadataIdentityAndMissingObject"
+    ],
+    "BH-11": [
+      "range_test.go#TestDownloadRangeAndSharedRange"
+    ],
+    "BH-12": [
+      "session_test.go#TestRefreshSessionLifecycle"
+    ],
+    "BH-13": [
+      "errors_test.go#TestErrorProviderCodeRetryAfterAndOperations",
+      "client_resilience_test.go#TestMetadataFailureRetainsHTTPStatusAndRetryAfter"
+    ],
+    "BH-14": [
+      "upload_library_test.go#TestPersonalLibraryUploadResultAndPartGrant"
+    ],
+    "BH-16": [
+      "share_inspect_test.go#TestParseShareURLAndInspectShare"
+    ],
+    "BH-17": [
+      "internal/probe/probe_test.go#TestProbeFullLifecycleWithOptionalCapabilities",
+      "internal/probe/probe_test.go#TestProbeLeavesUnconfirmedRecycleEntriesIntact",
+      "internal/probe/probe_test.go#TestProbeLeavesFileRestoredOutsideTemporaryDirectory",
+      "internal/probe/probe_test.go#TestProbeArchiveChecksZIPContents",
+      "internal/probe/probe_test.go#TestProbeReportsReceiptWriteFailure"
+    ]
+  }
+}
