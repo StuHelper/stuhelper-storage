@@ -5001,6 +5001,19 @@
           "capacity_warning": {
             "type": "boolean",
             "description": "The separately capped fallback allocation is at or above its alert threshold."
+          },
+          "fallback_limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "COS fallback hard allocation used as the denominator for the warning. Present only on the private COS fallback."
+          },
+          "alert_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Effective allocation warning threshold percentage. Present only on the private COS fallback."
           }
         }
       },
@@ -5268,7 +5281,8 @@
               "revoke",
               "quota",
               "trust",
-              "untrust"
+              "untrust",
+              "fallback_alert"
             ]
           },
           "limit_bytes": {
@@ -5276,9 +5290,15 @@
             "format": "int64",
             "minimum": 0,
             "maximum": 1152921504606846976
+          },
+          "alert_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert."
           }
         },
-        "description": "Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes."
+        "description": "Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged."
       },
       "RetryJob": {
         "type": "object",

@@ -266,19 +266,22 @@ func (e InstanceState) Valid() bool {
 
 // Defines values for InstanceCommandAction.
 const (
-	Drain   InstanceCommandAction = "drain"
-	Pause   InstanceCommandAction = "pause"
-	Quota   InstanceCommandAction = "quota"
-	Resume  InstanceCommandAction = "resume"
-	Revoke  InstanceCommandAction = "revoke"
-	Trust   InstanceCommandAction = "trust"
-	Untrust InstanceCommandAction = "untrust"
+	Drain         InstanceCommandAction = "drain"
+	FallbackAlert InstanceCommandAction = "fallback_alert"
+	Pause         InstanceCommandAction = "pause"
+	Quota         InstanceCommandAction = "quota"
+	Resume        InstanceCommandAction = "resume"
+	Revoke        InstanceCommandAction = "revoke"
+	Trust         InstanceCommandAction = "trust"
+	Untrust       InstanceCommandAction = "untrust"
 )
 
 // Valid indicates whether the value is a known member of the InstanceCommandAction enum.
 func (e InstanceCommandAction) Valid() bool {
 	switch e {
 	case Drain:
+		return true
+	case FallbackAlert:
 		return true
 	case Pause:
 		return true
@@ -827,11 +830,14 @@ type InstanceOwnership string
 // InstanceState defines model for Instance.State.
 type InstanceState string
 
-// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes.
+// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged.
 type InstanceCommand struct {
-	Action     InstanceCommandAction `json:"action"`
-	LimitBytes *int64                `json:"limit_bytes,omitempty"`
-	Revision   int64                 `json:"revision"`
+	Action InstanceCommandAction `json:"action"`
+
+	// AlertPercent Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert.
+	AlertPercent *int   `json:"alert_percent,omitempty"`
+	LimitBytes   *int64 `json:"limit_bytes,omitempty"`
+	Revision     int64  `json:"revision"`
 }
 
 // InstanceCommandAction defines model for InstanceCommand.Action.
@@ -839,16 +845,22 @@ type InstanceCommandAction string
 
 // InstanceHealth defines model for InstanceHealth.
 type InstanceHealth struct {
-	AccountHint            *string   `json:"account_hint,omitempty"`
-	Adapter                *string   `json:"adapter,omitempty"`
+	AccountHint *string `json:"account_hint,omitempty"`
+	Adapter     *string `json:"adapter,omitempty"`
+
+	// AlertPercent Effective allocation warning threshold percentage. Present only on the private COS fallback.
+	AlertPercent           *int      `json:"alert_percent,omitempty"`
 	AuthorizationExpiresAt time.Time `json:"authorization_expires_at"`
 	AvailableBytes         int64     `json:"available_bytes"`
 
 	// CapacityWarning The separately capped fallback allocation is at or above its alert threshold.
-	CapacityWarning *bool     `json:"capacity_warning,omitempty"`
-	Id              string    `json:"id"`
-	LimitBytes      int64     `json:"limit_bytes"`
-	QuotaExpiresAt  time.Time `json:"quota_expires_at"`
+	CapacityWarning *bool `json:"capacity_warning,omitempty"`
+
+	// FallbackLimitBytes COS fallback hard allocation used as the denominator for the warning. Present only on the private COS fallback.
+	FallbackLimitBytes *int64    `json:"fallback_limit_bytes,omitempty"`
+	Id                 string    `json:"id"`
+	LimitBytes         int64     `json:"limit_bytes"`
+	QuotaExpiresAt     time.Time `json:"quota_expires_at"`
 
 	// Reason Capacity reasons are capacity_unknown when a current observation has not been recorded, capacity_read_failed when the latest quota read failed, and capacity_expired when the last successful read expired.
 	Reason        string        `json:"reason"`

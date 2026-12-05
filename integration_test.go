@@ -282,6 +282,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO storage_tes
 REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit FROM storage_test_runtime;
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM storage_test_runtime;
 REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM storage_test_runtime;
+REVOKE UPDATE,DELETE,TRUNCATE ON storage.fallback_alert_revisions FROM storage_test_runtime;
 CREATE SCHEMA other_module;
 CREATE TABLE other_module.private_data(id integer);
 REVOKE ALL ON SCHEMA other_module FROM PUBLIC;
