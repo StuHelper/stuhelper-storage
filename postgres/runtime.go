@@ -24,6 +24,13 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 	if !allowed {
 		return storage.ErrDenied
 	}
+	err = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,'storage.restricted_intake','SELECT') AND has_table_privilege(current_user,'storage.restricted_intake','UPDATE') AND NOT has_table_privilege(current_user,'storage.restricted_intake','INSERT') AND NOT has_table_privilege(current_user,'storage.restricted_intake','DELETE') AND NOT has_table_privilege(current_user,'storage.restricted_intake','TRUNCATE')`).Scan(&allowed)
+	if err != nil {
+		return r.safe("check_restricted_intake", err)
+	}
+	if !allowed {
+		return storage.ErrDenied
+	}
 	for _, table := range []string{"content_groups", "content_handles", "custody_bindings", "custody_operations", "instances", "contribution_admission_policy", "objects", "replicas", "jobs", "idempotency", "outbox", "event_streams", "audit"} {
 		privileges := "SELECT,INSERT,UPDATE,DELETE"
 		if table == "audit" {

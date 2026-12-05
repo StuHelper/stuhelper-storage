@@ -389,6 +389,8 @@ type Transaction interface {
 	ContributionCandidates(string, time.Time, int, string) ([]Instance, error)
 	ContributionAdmissionPolicy() (ContributionAdmissionPolicy, error)
 	SaveContributionAdmissionPolicy(ContributionAdmissionPolicy) error
+	RestrictedIntake(lock bool) (RestrictedIntake, error)
+	UpdateRestrictedIntake(RestrictedIntake) error
 	SaveInstance(Instance) error
 	DeleteRevokedInstance(string) error
 	InstanceReplicas(string) (int64, error)

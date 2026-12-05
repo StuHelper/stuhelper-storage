@@ -981,6 +981,29 @@ type ReplicaWriteOffResult struct {
 	Object   ObjectStatus   `json:"object"`
 }
 
+// RestrictedIntakePolicy defines model for RestrictedIntakePolicy.
+type RestrictedIntakePolicy struct {
+	// Paused The persisted decision shared by storage processes.
+	Paused   bool  `json:"paused"`
+	Revision int64 `json:"revision"`
+}
+
+// RestrictedIntakeStatus defines model for RestrictedIntakeStatus.
+type RestrictedIntakeStatus struct {
+	// CanManage This authenticated operator has current site-wide storage admission management permission.
+	CanManage bool `json:"can_manage"`
+
+	// ControlReady The installed release compatibility floor permits saving the policy.
+	ControlReady bool `json:"control_ready"`
+
+	// DeploymentEnabled The current host can accept restricted writes when the shared policy is open.
+	DeploymentEnabled bool `json:"deployment_enabled"`
+
+	// Paused The persisted decision shared by storage processes.
+	Paused   bool  `json:"paused"`
+	Revision int64 `json:"revision"`
+}
+
 // RetryJob Only blocked jobs with unchanged object, instance, credentials and intent can be retried. Reuses the original remote write identity; unknown writes remain subject to reconciliation.
 type RetryJob struct {
 	Generation int64 `json:"generation"`
@@ -1177,6 +1200,11 @@ type WriteOffUnknownReplicaParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ReplaceRestrictedIntakePolicyParams defines parameters for ReplaceRestrictedIntakePolicy.
+type ReplaceRestrictedIntakePolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ReplaceContributionAdmissionPolicyJSONRequestBody defines body for ReplaceContributionAdmissionPolicy for application/json ContentType.
 type ReplaceContributionAdmissionPolicyJSONRequestBody = ContributionAdmissionPolicy
 
@@ -1233,6 +1261,9 @@ type RetryStorageJobJSONRequestBody = RetryJob
 
 // WriteOffUnknownReplicaJSONRequestBody defines body for WriteOffUnknownReplica for application/json ContentType.
 type WriteOffUnknownReplicaJSONRequestBody = ReplicaWriteOff
+
+// ReplaceRestrictedIntakePolicyJSONRequestBody defines body for ReplaceRestrictedIntakePolicy for application/json ContentType.
+type ReplaceRestrictedIntakePolicyJSONRequestBody = RestrictedIntakePolicy
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1587,6 +1618,31 @@ type ClientInterface interface {
 	//
 	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRestrictedIntakePolicy Read the shared restricted storage intake policy and deployment availability
+	//
+	// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+	//
+	// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+	GetRestrictedIntakePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceRestrictedIntakePolicyWithBody Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithBody(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceRestrictedIntakePolicy Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicy(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetContributionAdmissionPolicy Read the contribution admission policy as an authorized storage operator
@@ -2409,6 +2465,61 @@ func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId st
 // Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequest(c.Server, objectId, replicaId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRestrictedIntakePolicy Read the shared restricted storage intake policy and deployment availability
+//
+// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+//
+// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+func (c *Client) GetRestrictedIntakePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRestrictedIntakePolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceRestrictedIntakePolicyWithBody Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *Client) ReplaceRestrictedIntakePolicyWithBody(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceRestrictedIntakePolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceRestrictedIntakePolicy Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *Client) ReplaceRestrictedIntakePolicy(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceRestrictedIntakePolicyRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4334,6 +4445,86 @@ func NewWriteOffUnknownReplicaRequestWithBody(server string, objectId string, re
 	return req, nil
 }
 
+// NewGetRestrictedIntakePolicyRequest constructs an http.Request for the GetRestrictedIntakePolicy method
+func NewGetRestrictedIntakePolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/restricted-intake-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceRestrictedIntakePolicyRequest calls the generic ReplaceRestrictedIntakePolicy builder with application/json body
+func NewReplaceRestrictedIntakePolicyRequest(server string, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceRestrictedIntakePolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceRestrictedIntakePolicyRequestWithBody constructs an http.Request for the ReplaceRestrictedIntakePolicy method, with any body, and a specified content type
+func NewReplaceRestrictedIntakePolicyRequestWithBody(server string, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/restricted-intake-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -4727,6 +4918,33 @@ type ClientWithResponsesInterface interface {
 	//
 	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
+
+	// GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
+	//
+	// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+	GetRestrictedIntakePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRestrictedIntakePolicyResponse, error)
+
+	// ReplaceRestrictedIntakePolicyWithBodyWithResponse Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithBodyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error)
+
+	// ReplaceRestrictedIntakePolicyWithResponse Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error)
 }
 
 type GetContributionAdmissionPolicyResponse struct {
@@ -7946,6 +8164,151 @@ func (r WriteOffUnknownReplicaResponse) ContentType() string {
 	return ""
 }
 
+type GetRestrictedIntakePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RestrictedIntakeStatus
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON200() *RestrictedIntakeStatus {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRestrictedIntakePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRestrictedIntakePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRestrictedIntakePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRestrictedIntakePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReplaceRestrictedIntakePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RestrictedIntakePolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON200() *RestrictedIntakePolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON413() *Problem {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceRestrictedIntakePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceRestrictedIntakePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceRestrictedIntakePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceRestrictedIntakePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetContributionAdmissionPolicyWithResponse Read the contribution admission policy as an authorized storage operator
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8624,6 +8987,51 @@ func (c *ClientWithResponses) WriteOffUnknownReplicaWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseWriteOffUnknownReplicaResponse(rsp)
+}
+
+// GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
+//
+// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) GetRestrictedIntakePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.GetRestrictedIntakePolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRestrictedIntakePolicyResponse(rsp)
+}
+
+// ReplaceRestrictedIntakePolicyWithBodyWithResponse Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) ReplaceRestrictedIntakePolicyWithBodyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.ReplaceRestrictedIntakePolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceRestrictedIntakePolicyResponse(rsp)
+}
+
+// ReplaceRestrictedIntakePolicyWithResponse Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) ReplaceRestrictedIntakePolicyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.ReplaceRestrictedIntakePolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceRestrictedIntakePolicyResponse(rsp)
 }
 
 // ParseGetContributionAdmissionPolicyResponse parses an HTTP response from a GetContributionAdmissionPolicyWithResponse call
@@ -11342,6 +11750,121 @@ func ParseWriteOffUnknownReplicaResponse(rsp *http.Response) (*WriteOffUnknownRe
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRestrictedIntakePolicyResponse parses an HTTP response from a GetRestrictedIntakePolicyWithResponse call
+func ParseGetRestrictedIntakePolicyResponse(rsp *http.Response) (*GetRestrictedIntakePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRestrictedIntakePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RestrictedIntakeStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceRestrictedIntakePolicyResponse parses an HTTP response from a ReplaceRestrictedIntakePolicyWithResponse call
+func ParseReplaceRestrictedIntakePolicyResponse(rsp *http.Response) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceRestrictedIntakePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RestrictedIntakePolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Problem

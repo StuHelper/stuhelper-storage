@@ -14,6 +14,7 @@ import (
 
 type Config struct {
 	RestrictedWrites          bool
+	RestrictedIntakeControl   func() bool
 	ContentKeys               *ContentKeyring
 	IntakeScopes              []string
 	Clock                     func() time.Time
@@ -587,7 +588,7 @@ func (s *Service) Create(ctx context.Context, p Principal, key string, r CreateR
 				return nil, err
 			}
 		}
-		if err := s.initializeVersion(&o); err != nil {
+		if err := s.initializeVersion(tx, &o); err != nil {
 			return nil, err
 		}
 		if err := tx.SaveObject(o); err != nil {

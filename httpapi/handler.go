@@ -37,6 +37,8 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	}
 	mux := http.NewServeMux()
 	h.mount(mux, "GET /api/v1/storage/operations", false, h.operations)
+	h.mount(mux, "GET /api/v1/storage/restricted-intake-policy", false, h.restrictedIntake)
+	h.mount(mux, "PUT /api/v1/storage/restricted-intake-policy", false, h.replaceRestrictedIntake)
 	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy", false, h.admissionPolicy)
 	h.mount(mux, "PUT /api/v1/storage/contribution-admission-policy", false, h.replaceAdmissionPolicy)
 	h.mount(mux, "POST /api/v1/storage/contribution-admission-policy/owner-domain", false, h.resolveAdmissionOwner)
@@ -98,6 +100,24 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	h.mount(mux, "PUT /api/v1/storage/objects/{id}/protection", false, h.protection)
 	h.mount(mux, "POST /api/v1/storage/maintenance", false, h.maintenance)
 	return mux, nil
+}
+
+func (h *handler) restrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	return h.s.RestrictedIntake(r.Context(), p)
+}
+
+func (h *handler) replaceRestrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	input, err := decode[struct {
+		Revision *int64 `json:"revision"`
+		Paused   *bool  `json:"paused"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	if input.Revision == nil || input.Paused == nil {
+		return nil, storage.ErrInput
+	}
+	return h.s.ReplaceRestrictedIntake(r.Context(), p, r.Header.Get("Idempotency-Key"), storage.RestrictedIntake{Revision: *input.Revision, Paused: *input.Paused})
 }
 
 func (h *handler) admissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
@@ -286,7 +306,7 @@ func respondError(w http.ResponseWriter, err error) {
 		status int
 	}{{storage.ErrInput, 400}, {storage.ErrChallenge, 403}, {storage.ErrDenied, 403}, {storage.ErrNotFound, 404}, {errDownloadLimited, 429},
 		{storage.ErrConflict, 409}, {storage.ErrStale, 409}, {storage.ErrContributionLimitExceeded, 409}, {storage.ErrContributionCapacityUnavailable, 409},
-		{storage.ErrReplicaSpace, 503}, {storage.ErrReplicaShortage, 503}, {storage.ErrRestrictedUnavailable, 503}, {storage.ErrCapacity, 503}, {storage.ErrIntegrity, 409}, {storage.ErrUnknown, 503}} {
+		{storage.ErrReplicaSpace, 503}, {storage.ErrReplicaShortage, 503}, {storage.ErrRestrictedUnavailable, 503}, {storage.ErrRestrictedIntakeControlUnavailable, 503}, {storage.ErrCapacity, 503}, {storage.ErrIntegrity, 409}, {storage.ErrUnknown, 503}} {
 		if errors.Is(err, entry.err) {
 			status, code = entry.status, entry.err.Error()
 			break

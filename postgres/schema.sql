@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS storage.contribution_admission_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
     data jsonb NOT NULL
 );
+CREATE TABLE IF NOT EXISTS storage.restricted_intake (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+    revision bigint NOT NULL CHECK(revision BETWEEN 0 AND 9007199254740991),
+    paused boolean NOT NULL
+);
+INSERT INTO storage.restricted_intake(singleton, revision, paused) VALUES(true, 0, false) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS storage.objects (
     id text PRIMARY KEY,
     data jsonb NOT NULL
@@ -119,6 +125,27 @@ CREATE INDEX IF NOT EXISTS content_handle_expiry ON storage.content_handles((dat
 CREATE INDEX IF NOT EXISTS content_handle_group ON storage.content_handles(group_id) WHERE active;
 CREATE INDEX IF NOT EXISTS content_handle_source ON storage.content_handles(source_group_id) WHERE active;
 CREATE INDEX IF NOT EXISTS content_handle_pending ON storage.content_handles(pending_group_id) WHERE active;
+
+-- Older writers use these same UPSERTs but do not read the intake policy.
+-- AFTER INSERT fires only for new rows, including when an UPSERT inserts.
+-- Migration owns the check so it can run before the new runtime grants exist.
+CREATE OR REPLACE FUNCTION storage.fence_restricted_intake_insert() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE intake_paused boolean;
+BEGIN
+    SELECT paused INTO intake_paused FROM storage.restricted_intake WHERE singleton FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'restricted intake settings are unavailable' USING ERRCODE='55000';
+    END IF;
+    IF intake_paused THEN
+        RAISE EXCEPTION 'restricted storage intake is paused' USING ERRCODE='P5S01';
+    END IF;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION storage.fence_restricted_intake_insert() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER restricted_intake_insert AFTER INSERT ON storage.objects FOR EACH ROW
+    WHEN (NEW.data->'protection'->>'class' = 'restricted') EXECUTE FUNCTION storage.fence_restricted_intake_insert();
+CREATE OR REPLACE TRIGGER restricted_intake_insert AFTER INSERT ON storage.content_groups FOR EACH ROW
+    WHEN (NEW.data->'protection'->>'class' = 'restricted') EXECUTE FUNCTION storage.fence_restricted_intake_insert();
 
 REVOKE ALL ON SCHEMA storage FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA storage FROM PUBLIC;

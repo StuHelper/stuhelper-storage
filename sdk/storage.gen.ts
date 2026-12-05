@@ -406,6 +406,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/restricted-intake-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the shared restricted storage intake policy and deployment availability
+         * @description Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+         */
+        get: operations["getRestrictedIntakePolicy"];
+        /**
+         * Pause or resume new restricted storage intake
+         * @description Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+         */
+        put: operations["replaceRestrictedIntakePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/contribution-admission-policy": {
         parameters: {
             query?: never;
@@ -927,6 +951,24 @@ export interface components {
         };
         AdmissionOwner: {
             owner_domain: string;
+        };
+        RestrictedIntakePolicy: {
+            /** Format: int64 */
+            revision: number;
+            /** @description The persisted decision shared by storage processes. */
+            paused: boolean;
+        };
+        RestrictedIntakeStatus: {
+            /** Format: int64 */
+            revision: number;
+            /** @description The persisted decision shared by storage processes. */
+            paused: boolean;
+            /** @description The current host can accept restricted writes when the shared policy is open. */
+            deployment_enabled: boolean;
+            /** @description The installed release compatibility floor permits saving the policy. */
+            control_ready: boolean;
+            /** @description This authenticated operator has current site-wide storage admission management permission. */
+            can_manage: boolean;
         };
         /** @description Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply. */
         ContributionAdmissionPolicy: {
@@ -3686,6 +3728,133 @@ export interface operations {
                 };
             };
             /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRestrictedIntakePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestrictedIntakeStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceRestrictedIntakePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestrictedIntakePolicy"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestrictedIntakePolicy"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Settings, the deployment compatibility floor or restricted intake are unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

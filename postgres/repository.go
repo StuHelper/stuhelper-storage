@@ -81,8 +81,13 @@ func safe(err error) error {
 		return err
 	}
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) && (pg.Code == "23505" || pg.Code == "40001" || pg.Code == "40P01") {
-		return storage.ErrConflict
+	if errors.As(err, &pg) {
+		switch pg.Code {
+		case "23505", "40001", "40P01":
+			return storage.ErrConflict
+		case "P5S01":
+			return storage.ErrRestrictedUnavailable
+		}
 	}
 	return storage.ErrUnavailable
 }

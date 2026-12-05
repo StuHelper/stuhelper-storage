@@ -239,6 +239,15 @@
       "admission_policy_integration_test.go#TestAdmissionReservesThresholdAndPrefersContributions",
       "admission_policy_integration_test.go#TestAdmissionPlansBothProtectionStagesTogether"
     ],
+    "SP-31": [
+      "restricted_intake_test.go#TestRestrictedIntakePauseAppliesAcrossInstances",
+      "restricted_intake_test.go#TestRestrictedIntakePauseOrdersEnvelopeAllocations",
+      "restricted_intake_test.go#TestRestrictedIntakeSettingsAuthorizationAndAudit",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseFencesUnawareWriter",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseRollsBackLegacyWriterAfterPause",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseFencesBeforeRoleSynchronization",
+      "restricted_intake_test.go#TestRestrictedIntakeHTTPAvailability"
+    ],
     "STORAGE-CRYPT-01": [
       "encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks",
       "encryption_integration_test.go#TestRestrictedCiphertextPerVersionAndRotation"
