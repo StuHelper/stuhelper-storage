@@ -82,11 +82,22 @@ func TestSharedCloudAccountTransferPolicy(t *testing.T) {
 		t.Fatal("worker opened a provider transfer while the former admission was active")
 	default:
 	}
+	waiting, stopWaiting := context.WithTimeout(h.ctx, 3*time.Second)
+	defer stopWaiting()
+	resumed := make(chan error, 1)
+	go func() { resumed <- worker.ReviewDownload(waiting, h.actor, obj.ID, io.Discard) }()
+	select {
+	case err := <-resumed:
+		t.Fatalf("the interactive request should wait for a free slot: %v", err)
+	case <-started:
+		t.Fatal("the waiting request bypassed the limit")
+	case <-time.After(70 * time.Millisecond):
+	}
 	openGate()
 	if err := <-finished; err != nil {
 		t.Fatalf("publishing interrupted the admitted transfer: %v", err)
 	}
-	if err := worker.ReviewDownload(h.ctx, h.actor, obj.ID, io.Discard); err != nil {
+	if err := <-resumed; err != nil {
 		t.Fatalf("worker could not admit after release: %v", err)
 	}
 
@@ -113,5 +124,42 @@ func TestSharedCloudAccountTransferPolicy(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed < 350*time.Millisecond {
 		t.Fatalf("transfers did not share bandwidth: completed %d bytes in %s", 2*len(data), elapsed)
+	}
+}
+
+func TestBusyBackgroundTransferRemainsEligibleForExecutorBackoff(t *testing.T) {
+	h := harnessFor(t)
+	h.instance(t, "one", "owner-one", 1<<20)
+	data := []byte("existing replica")
+	obj := h.object(t, "executor-contention-object", data)
+	h.ingest(t, obj.ID, data)
+	h.instance(t, "two", "owner-two", 1<<20)
+	h.reconcile(t)
+
+	started, gate := make(chan struct{}, 3), make(chan struct{})
+	var release sync.Once
+	openGate := func() { release.Do(func() { close(gate) }) }
+	defer openGate()
+	h.provider.readStarted, h.provider.readWait = started, gate
+	finished := make(chan error, 1)
+	go func() { finished <- h.s.ReviewDownload(h.ctx, h.actor, obj.ID, io.Discard) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("provider read did not start")
+	}
+	if claimed, err := h.s.RunOne(h.ctx, "busy-worker"); !claimed || !errors.Is(err, storage.ErrCapacity) {
+		t.Fatalf("contending job did not yield: %v %v", claimed, err)
+	}
+	openGate()
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := h.s.RunOne(h.ctx, "busy-worker"); !claimed || err != nil {
+		t.Fatalf("account slot released but replication still ineligible: %v %v", claimed, err)
+	}
+	stats, err := h.s.Status(h.ctx, h.actor, obj.ID)
+	if err != nil || stats.Healthy != 2 {
+		t.Fatalf("replication did not recover: %+v %v", stats, err)
 	}
 }

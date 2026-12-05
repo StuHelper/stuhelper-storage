@@ -612,7 +612,7 @@ func (s *Service) RunOne(ctx context.Context, worker string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	workCtx, cancel := context.WithTimeout(ctx, s.cfg.Lease)
+	workCtx, cancel := context.WithTimeout(context.WithValue(ctx, backgroundTransferKey{}, true), s.cfg.Lease)
 	defer cancel()
 	switch j.Kind {
 	case "replicate":
@@ -704,9 +704,10 @@ func (s *Service) failJob(ctx context.Context, expected Job, cause error) error 
 		j.ErrorCode = errorCode(cause)
 		j.State = "pending"
 		if errors.Is(cause, errAccountTransferBusy) {
-			// Contention did not consume a provider attempt.
+			// Contention did not consume a provider attempt. Leave the job
+			// eligible and let the claiming executor apply its error backoff.
 			j.Attempts = max(0, j.Attempts-1)
-			j.AvailableAt = s.now().Add(200 * time.Millisecond)
+			j.AvailableAt = s.now()
 			return tx.SaveJob(j)
 		}
 		j.AvailableAt = s.now().Add(time.Duration(min(j.Attempts, 60)) * 5 * time.Second)

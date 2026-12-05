@@ -100,6 +100,8 @@ const accountTransferLease = 30 * time.Second
 
 var errAccountTransferBusy = fmt.Errorf("account transfer budget occupied: %w", ErrCapacity)
 
+type backgroundTransferKey struct{}
+
 type accountTransfer struct {
 	s  *Service
 	id string
@@ -110,22 +112,32 @@ func (s *Service) accountTransfer(ctx context.Context, account string) (context.
 		return nil, nil, nil, ErrInput
 	}
 	lease := &accountTransfer{s: s, id: newID()}
-	err := s.repo.Transaction(ctx, func(tx Transaction) error {
-		// Serialize admission with policy writes across all processes.
-		if err := tx.Lock(transferPolicySubject); err != nil {
-			return err
+	for {
+		err := s.repo.Transaction(ctx, func(tx Transaction) error {
+			// Serialize admission with policy writes across all processes.
+			if err := tx.Lock(transferPolicySubject); err != nil {
+				return err
+			}
+			current, err := s.readTransferPolicy(tx)
+			if err != nil {
+				return err
+			}
+			return tx.AdmitAccountTransfer(account, lease.id, current.Policy.AccountTransfers, current.Policy.AccountBytesPerSecond, accountTransferLease)
+		})
+		if err == nil {
+			break
 		}
-		current, err := s.readTransferPolicy(tx)
-		if err != nil {
-			return err
+		if !errors.Is(err, ErrCapacity) {
+			return nil, nil, nil, err
 		}
-		return tx.AdmitAccountTransfer(account, lease.id, current.Policy.AccountTransfers, current.Policy.AccountBytesPerSecond, accountTransferLease)
-	})
-	if errors.Is(err, ErrCapacity) {
-		err = errAccountTransferBusy
-	}
-	if err != nil {
-		return nil, nil, nil, err
+		// Background jobs yield the executor slot. An interactive request
+		// waits within its existing deadline without issuing a provider call.
+		if ctx.Value(backgroundTransferKey{}) == true {
+			return nil, nil, nil, errAccountTransferBusy
+		}
+		if err := waitTransfer(ctx, 50*time.Millisecond); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	work, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
