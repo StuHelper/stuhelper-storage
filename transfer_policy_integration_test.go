@@ -82,11 +82,22 @@ func TestSharedCloudAccountTransferPolicy(t *testing.T) {
 		t.Fatal("worker opened a provider transfer while the former admission was active")
 	default:
 	}
+	waiting, stopWaiting := context.WithTimeout(h.ctx, 3*time.Second)
+	defer stopWaiting()
+	resumed := make(chan error, 1)
+	go func() { resumed <- worker.ReviewDownload(waiting, h.actor, obj.ID, io.Discard) }()
+	select {
+	case err := <-resumed:
+		t.Fatalf("the interactive request should wait for a free slot: %v", err)
+	case <-started:
+		t.Fatal("the waiting request bypassed the limit")
+	case <-time.After(70 * time.Millisecond):
+	}
 	openGate()
 	if err := <-finished; err != nil {
 		t.Fatalf("publishing interrupted the admitted transfer: %v", err)
 	}
-	if err := worker.ReviewDownload(h.ctx, h.actor, obj.ID, io.Discard); err != nil {
+	if err := <-resumed; err != nil {
 		t.Fatalf("worker could not admit after release: %v", err)
 	}
 

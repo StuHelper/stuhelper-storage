@@ -612,7 +612,7 @@ func (s *Service) RunOne(ctx context.Context, worker string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	workCtx, cancel := context.WithTimeout(ctx, s.cfg.Lease)
+	workCtx, cancel := context.WithTimeout(context.WithValue(ctx, backgroundTransferKey{}, true), s.cfg.Lease)
 	defer cancel()
 	switch j.Kind {
 	case "replicate":
