@@ -47,7 +47,7 @@ func openUploadStaging(parent string, limit int64) (*uploadStaging, error) {
 		busy:  map[string]bool{},
 	}
 	if parent == "" {
-		tmp, err := os.MkdirTemp("", "stuhelper-media-staging-*")
+		tmp, err := os.MkdirTemp("", "stuhelper-storage-media-staging-*")
 		if err != nil {
 			return nil, ErrUnavailable
 		}

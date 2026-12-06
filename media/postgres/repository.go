@@ -115,7 +115,7 @@ func (r *Repository) Transaction(ctx context.Context, run func(media.Transaction
 	return safe(tx.Commit())
 }
 func (t *transaction) Lock(key string) error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "stuhelper-media:"+key)
+	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "media:"+key)
 	return safe(e)
 }
 func read[T any](t *transaction, q string, args ...any) (T, error) {
