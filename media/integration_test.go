@@ -1081,7 +1081,7 @@ func TestMetadataReadsUseCommittedSnapshotsDuringWriteLock(t *testing.T) {
 	tx, e := h.db.BeginTx(h.ctx, nil)
 	must(t, e)
 	defer tx.Rollback()
-	_, e = tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "stuhelper-media:file:"+v.FileID)
+	_, e = tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "media:file:"+v.FileID)
 	must(t, e)
 	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
 	defer cancel()
