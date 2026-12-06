@@ -37,8 +37,14 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	}
 	mux := http.NewServeMux()
 	h.mount(mux, "GET /api/v1/storage/operations", false, h.operations)
+	h.mount(mux, "GET /api/v1/storage/operations/transfer-policy", false, h.transferPolicy)
+	h.mount(mux, "PUT /api/v1/storage/operations/transfer-policy", false, h.replaceTransferPolicy)
+	h.mount(mux, "GET /api/v1/storage/restricted-intake-policy", false, h.restrictedIntake)
+	h.mount(mux, "PUT /api/v1/storage/restricted-intake-policy", false, h.replaceRestrictedIntake)
 	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy", false, h.admissionPolicy)
 	h.mount(mux, "PUT /api/v1/storage/contribution-admission-policy", false, h.replaceAdmissionPolicy)
+	h.mount(mux, "POST /api/v1/storage/contribution-admission-policy/owner-domain", false, h.resolveAdmissionOwner)
+	h.mount(mux, "GET /api/v1/storage/contribution-admission-policy/instances", false, h.admissionInstances)
 	h.mount(mux, "GET /api/v1/storage/contributions", false, func(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 		n := 25
 		if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -98,20 +104,74 @@ func New(s *storage.Service, auth Authenticator, maxUpload int64, guards ...Down
 	return mux, nil
 }
 
-func (h *handler) admissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	return h.s.ContributionAdmissionPolicy(r.Context(), p)
+func (h *handler) restrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	return h.s.RestrictedIntake(r.Context(), p)
 }
 
-func (h *handler) replaceAdmissionPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
-	value, err := decode[sdk.ContributionAdmissionPolicy](r)
+func (h *handler) transferPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, storage.ErrInput
+	}
+	return h.s.TransferPolicy(r.Context(), p)
+}
+
+func (h *handler) replaceTransferPolicy(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	if r.URL.RawQuery != "" || len(r.Header.Values("Idempotency-Key")) != 1 {
+		return nil, storage.ErrInput
+	}
+	in, err := decode[struct {
+		Revision              *int64 `json:"revision"`
+		AccountTransfers      int    `json:"account_transfers"`
+		AccountBytesPerSecond int64  `json:"account_bytes_per_second"`
+	}](r)
 	if err != nil {
 		return nil, err
 	}
-	policy, err := convert[sdk.ContributionAdmissionPolicy, storage.ContributionAdmissionPolicy](value)
+	if in.Revision == nil {
+		return nil, storage.ErrInput
+	}
+	return h.s.ReplaceTransferPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), storage.TransferPolicy{
+		Revision: *in.Revision, AccountTransfers: in.AccountTransfers, AccountBytesPerSecond: in.AccountBytesPerSecond,
+	})
+}
+
+func (h *handler) replaceRestrictedIntake(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	input, err := decode[struct {
+		Revision *int64 `json:"revision"`
+		Paused   *bool  `json:"paused"`
+	}](r)
 	if err != nil {
 		return nil, err
 	}
-	return h.s.ReplaceContributionAdmissionPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), policy)
+	if input.Revision == nil || input.Paused == nil {
+		return nil, storage.ErrInput
+	}
+	return h.s.ReplaceRestrictedIntake(r.Context(), p, r.Header.Get("Idempotency-Key"), storage.RestrictedIntake{Revision: *input.Revision, Paused: *input.Paused})
+}
+
+func (h *handler) admissionInstances(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	query := r.URL.Query()
+	limit := 50
+	if raw := query.Get("limit"); raw != "" {
+		var err error
+		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			return nil, storage.ErrInput
+		}
+	}
+	return h.s.AdmissionInstances(r.Context(), p, limit, query.Get("after"))
+}
+
+func (h *handler) resolveAdmissionOwner(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
+	input, err := decode[sdk.AdmissionUser](r)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := h.s.ResolveContributionAdmissionOwner(r.Context(), p, storage.Principal{Issuer: input.Issuer, Subject: input.Subject})
+	if err != nil {
+		return nil, err
+	}
+	return sdk.AdmissionOwner{OwnerDomain: owner}, nil
 }
 
 func (h *handler) commandInstance(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
@@ -123,7 +183,16 @@ func (h *handler) commandInstance(_ http.ResponseWriter, r *http.Request, p stor
 	if err != nil {
 		return nil, err
 	}
-	return h.s.CommandInstance(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), command)
+	result, err := h.s.CommandInstance(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), command)
+	if command.Action != "fallback_alert" {
+		omitFallbackAlert(&result)
+	}
+	return result, err
+}
+
+func omitFallbackAlert(instance *storage.InstanceHealth) {
+	instance.FallbackLimitBytes = 0
+	instance.AlertPercent = 0
 }
 func (h *handler) retryJob(_ http.ResponseWriter, r *http.Request, p storage.Principal) (any, error) {
 	input, err := decode[sdk.RetryJob](r)
@@ -153,7 +222,11 @@ func (h *handler) operations(_ http.ResponseWriter, r *http.Request, p storage.P
 		}
 	}
 	q := r.URL.Query()
-	return h.s.QueryOperations(r.Context(), p, storage.OperationsQuery{
+	includes, includeAlert := q["include"]
+	if includeAlert && (len(includes) != 1 || includes[0] != "fallback_capacity") {
+		return nil, storage.ErrInput
+	}
+	result, err := h.s.QueryOperations(r.Context(), p, storage.OperationsQuery{
 		Limit:         limit,
 		After:         q.Get("after"),
 		FailuresAfter: q.Get("failures_after"),
@@ -162,6 +235,12 @@ func (h *handler) operations(_ http.ResponseWriter, r *http.Request, p storage.P
 		FailureKind:   q.Get("failure_kind"),
 		ErrorCode:     q.Get("error_code"),
 	})
+	if !includeAlert {
+		for index := range result.Instances {
+			omitFallbackAlert(&result.Instances[index])
+		}
+	}
+	return result, err
 }
 
 type routeOptions struct {
@@ -259,7 +338,7 @@ func respondError(w http.ResponseWriter, err error) {
 		status int
 	}{{storage.ErrInput, 400}, {storage.ErrChallenge, 403}, {storage.ErrDenied, 403}, {storage.ErrNotFound, 404}, {errDownloadLimited, 429},
 		{storage.ErrConflict, 409}, {storage.ErrStale, 409}, {storage.ErrContributionLimitExceeded, 409}, {storage.ErrContributionCapacityUnavailable, 409},
-		{storage.ErrReplicaSpace, 503}, {storage.ErrReplicaShortage, 503}, {storage.ErrRestrictedUnavailable, 503}, {storage.ErrCapacity, 503}, {storage.ErrIntegrity, 409}, {storage.ErrUnknown, 503}} {
+		{storage.ErrReplicaSpace, 503}, {storage.ErrReplicaShortage, 503}, {storage.ErrRestrictedUnavailable, 503}, {storage.ErrRestrictedIntakeControlUnavailable, 503}, {storage.ErrCapacity, 503}, {storage.ErrIntegrity, 409}, {storage.ErrUnknown, 503}} {
 		if errors.Is(err, entry.err) {
 			status, code = entry.status, entry.err.Error()
 			break

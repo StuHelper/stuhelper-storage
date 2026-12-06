@@ -10,7 +10,7 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	protocol "github.com/StuHelper/stuhelper-storage-bhpan"
+	protocol "github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 func (s *Service) bindingView(ctx context.Context, b Binding) View {
@@ -97,7 +97,7 @@ func (s *Service) GetRequest(ctx context.Context, p storage.Principal, key strin
 }
 func (s *Service) Submit(ctx context.Context, p storage.Principal, target, key string, q Request) (View, error) {
 	var out View
-	if !uuid.MatchString(key) || (target != "" && !id.MatchString(target)) || q.Adapter != "bhpan" || !q.Until.After(s.cfg.Clock().Add(time.Minute)) || q.Until.After(s.cfg.Clock().Add(time.Duration(s.cfg.Policy.MaxTermSeconds)*time.Second)) || !q.Consent.Accepted || q.Consent.Version != s.cfg.Policy.Version || q.Consent.Digest != s.cfg.Policy.Digest || target == "" && q.Revision != 0 || target != "" && q.Revision < 1 {
+	if !uuid.MatchString(key) || (target != "" && !id.MatchString(target)) || q.Adapter != "bhpan" || !q.Consent.Accepted || target == "" && q.Revision != 0 || target != "" && q.Revision < 1 {
 		return out, storage.ErrInput
 	}
 	if e := s.authorize(ctx, p, "storage.custody.manage", target); e != nil {
@@ -140,6 +140,15 @@ func (s *Service) Submit(ctx context.Context, p storage.Principal, target, key s
 			return e
 		} else if !errors.Is(e, storage.ErrNotFound) {
 			return e
+		}
+		policy, err := s.readTermPolicy(tx)
+		if err != nil {
+			return err
+		}
+		now := s.cfg.Clock()
+		if !q.Until.After(now.Add(time.Minute)) || q.Until.After(now.Add(time.Duration(policy.MaxTermSeconds)*time.Second)) ||
+			q.Consent.Version != s.cfg.Policy.Version || q.Consent.Digest != s.cfg.Policy.Digest {
+			return storage.ErrInput
 		}
 		var b Binding
 		if target == "" {
@@ -538,11 +547,15 @@ func (s *Service) run(ctx context.Context, p storage.Principal, target string, q
 	return s.bindingView(ctx, b), nil
 }
 func (s *Service) event(ctx context.Context, tx Tx, p storage.Principal, b Binding, kind, result string) error {
+	return s.emit(ctx, tx, p, b.ID, b.Revision, kind, result)
+}
+
+func (s *Service) emit(ctx context.Context, tx Tx, p storage.Principal, subject string, revision int64, kind, result string) error {
 	var nonce [16]byte
 	if _, e := rand.Read(nonce[:]); e != nil {
 		return storage.ErrUnavailable
 	}
-	return tx.Event(storage.Event{ID: hex.EncodeToString(nonce[:]), Type: "storage.custody." + kind, ObjectID: b.ID, Revision: b.Revision, Time: s.cfg.Clock(), Actor: p, TraceParent: storage.TraceParentFromContext(ctx), AuditResult: result, AuditSchool: "*"})
+	return tx.Event(storage.Event{ID: hex.EncodeToString(nonce[:]), Type: "storage.custody." + kind, ObjectID: subject, Revision: revision, Time: s.cfg.Clock(), Actor: p, TraceParent: storage.TraceParentFromContext(ctx), AuditResult: result, AuditSchool: "*"})
 }
 func (s *Service) Delete(ctx context.Context, p storage.Principal, target, key string) (View, error) {
 	var out View

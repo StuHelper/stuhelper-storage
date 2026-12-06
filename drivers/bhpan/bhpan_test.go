@@ -11,7 +11,7 @@ import (
 	"time"
 
 	storage "github.com/StuHelper/stuhelper-storage"
-	protocol "github.com/StuHelper/stuhelper-storage-bhpan"
+	protocol "github.com/StuHelper/stuhelper-storage/bhpan"
 )
 
 type fake struct {

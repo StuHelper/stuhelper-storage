@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper Storage API",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Storage service and administration API. Account enrollment requires user custody and a separate contribution. An explicitly configured private COS store can supplement the first-reference threshold."
   },
   "paths": {
@@ -1616,6 +1616,17 @@
         ],
         "parameters": [
           {
+            "name": "include",
+            "in": "query",
+            "description": "Request the effective COS fallback warning threshold and the denominator for its capacity warning.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fallback_capacity"
+              ]
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "schema": {
@@ -2031,7 +2042,7 @@
     "/api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff": {
       "post": {
         "operationId": "writeOffUnknownReplica",
-        "description": "Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.",
+        "description": "Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.",
         "security": [
           {
             "bearerAuth": []
@@ -2517,7 +2528,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Current operation state; pending is not completion.",
+            "description": "Effective custody policy for new user consent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3605,10 +3616,10 @@
         }
       }
     },
-    "/api/v1/storage/contribution-admission-policy": {
+    "/api/v1/storage/restricted-intake-policy": {
       "get": {
-        "operationId": "getContributionAdmissionPolicy",
-        "summary": "Read the contribution admission policy as an authorized storage operator",
+        "operationId": "getRestrictedIntakePolicy",
+        "summary": "Read the shared restricted storage intake policy and deployment availability",
         "security": [
           {
             "bearerAuth": []
@@ -3620,7 +3631,190 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/RestrictedIntakeStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint."
+      },
+      "put": {
+        "operationId": "replaceRestrictedIntakePolicy",
+        "summary": "Pause or resume new restricted storage intake",
+        "description": "Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestrictedIntakePolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestrictedIntakePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Settings, the deployment compatibility floor or restricted intake are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage/contribution-admission-policy": {
+      "get": {
+        "operationId": "getContributionAdmissionPolicy",
+        "summary": "Read the contribution admission policy as an authorized storage operator",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "subject_catalog"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
                   "$ref": "#/components/schemas/ContributionAdmissionPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid response projection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3660,13 +3854,25 @@
       "put": {
         "operationId": "replaceContributionAdmissionPolicy",
         "summary": "Replace the current revision of the contribution admission policy",
-        "description": "Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.",
+        "description": "Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "subject_catalog"
+              ]
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -3741,6 +3947,161 @@
             }
           },
           "413": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage/contribution-admission-policy/owner-domain": {
+      "post": {
+        "operationId": "resolveContributionAdmissionOwner",
+        "description": "Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdmissionUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pseudonymous storage contributor handle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionOwner"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage/contribution-admission-policy/instances": {
+      "get": {
+        "operationId": "listContributionAdmissionInstances",
+        "description": "List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current instance candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionInstancePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Stable sanitized error",
             "content": {
               "application/json": {
@@ -3989,6 +4350,332 @@
           }
         },
         "description": "Record or withdraw the authenticated owner’s scoped consent. Empty classes withdraw consent. An administrator must separately approve trust. Restricted consent covers application-encrypted content only."
+      }
+    },
+    "/api/v1/storage/custody/operations/policy": {
+      "get": {
+        "operationId": "getAdminCustodyTermPolicy",
+        "description": "Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current custody authorization limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustodyTermPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or term outside deployment limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current site-wide custody policy permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setAdminCustodyTermPolicy",
+        "description": "Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[!-~]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustodyTermPolicyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved revision or original idempotent result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustodyTermPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or term outside deployment limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current site-wide custody policy permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/storage/operations/transfer-policy": {
+      "get": {
+        "operationId": "getTransferPolicy",
+        "summary": "Read the shared provider account transfer policy",
+        "description": "Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPolicyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceTransferPolicy",
+        "summary": "Publish a shared provider account transfer policy",
+        "description": "Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPolicyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable sanitized error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferPolicy"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[ -~]+$"
+            }
+          }
+        ]
       }
     }
   },
@@ -4651,6 +5338,19 @@
           "capacity_warning": {
             "type": "boolean",
             "description": "The separately capped fallback allocation is at or above its alert threshold."
+          },
+          "fallback_limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity."
+          },
+          "alert_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity."
           }
         }
       },
@@ -4865,8 +5565,7 @@
         "additionalProperties": false,
         "required": [
           "object_revision",
-          "instance_revision",
-          "reason"
+          "instance_revision"
         ],
         "properties": {
           "object_revision": {
@@ -4878,11 +5577,6 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
           }
         }
       },
@@ -4924,7 +5618,8 @@
               "revoke",
               "quota",
               "trust",
-              "untrust"
+              "untrust",
+              "fallback_alert"
             ]
           },
           "limit_bytes": {
@@ -4932,9 +5627,15 @@
             "format": "int64",
             "minimum": 0,
             "maximum": 1152921504606846976
+          },
+          "alert_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert."
           }
         },
-        "description": "Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes."
+        "description": "Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged."
       },
       "RetryJob": {
         "type": "object",
@@ -5487,6 +6188,141 @@
           "group_ids"
         ]
       },
+      "AdmissionUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issuer",
+          "subject"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "AdmissionOwner": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner_domain"
+        ],
+        "properties": {
+          "owner_domain": {
+            "type": "string",
+            "pattern": "^owner:[0-9a-f]{64}$"
+          }
+        }
+      },
+      "RestrictedIntakePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "paused"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "The persisted decision shared by storage processes."
+          }
+        }
+      },
+      "RestrictedIntakeStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "paused",
+          "deployment_enabled",
+          "control_ready",
+          "can_manage"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "The persisted decision shared by storage processes."
+          },
+          "deployment_enabled": {
+            "type": "boolean",
+            "description": "The current host can accept restricted writes when the shared policy is open."
+          },
+          "control_ready": {
+            "type": "boolean",
+            "description": "The installed release compatibility floor permits saving the policy."
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "This authenticated operator has current site-wide storage admission management permission."
+          }
+        }
+      },
+      "ContributionAdmissionNamedSubject": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Operator-visible name. Surrounding whitespace is trimmed. Control characters are rejected."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ContributionAdmissionSubjectCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules.",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributionAdmissionNamedSubject"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributionAdmissionNamedSubject"
+            },
+            "maxItems": 100,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "roles",
+          "groups"
+        ]
+      },
       "ContributionAdmissionPolicy": {
         "type": "object",
         "additionalProperties": false,
@@ -5512,6 +6348,9 @@
             },
             "maxItems": 100,
             "uniqueItems": true
+          },
+          "subject_catalog": {
+            "$ref": "#/components/schemas/ContributionAdmissionSubjectCatalog"
           }
         },
         "required": [
@@ -5671,6 +6510,177 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "AdmissionInstance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "adapter",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "AdmissionInstancePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AdmissionInstance"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "CustodyTermPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "max_term_seconds",
+          "hard_max_term_seconds"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 3600,
+            "maximum": 31622400
+          },
+          "hard_max_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 3600,
+            "maximum": 31622400
+          }
+        }
+      },
+      "CustodyTermPolicyUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "max_term_seconds"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_term_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 3600,
+            "maximum": 31622400
+          }
+        }
+      },
+      "TransferPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "account_transfers",
+          "account_bytes_per_second"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Current policy revision. Zero represents the unpublished deployment baseline."
+          },
+          "account_transfers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Maximum simultaneous transfers per provider account across Storage processes."
+          },
+          "account_bytes_per_second": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Shared provider account transfer rate in bytes per second."
+          }
+        }
+      },
+      "TransferPolicyLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_transfers",
+          "account_bytes_per_second",
+          "minimum_bytes_per_second_per_slot"
+        ],
+        "properties": {
+          "account_transfers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Maximum simultaneous transfers per provider account across Storage processes."
+          },
+          "account_bytes_per_second": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Shared provider account transfer rate in bytes per second."
+          },
+          "minimum_bytes_per_second_per_slot": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count."
+          }
+        }
+      },
+      "TransferPolicyStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "limits"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/TransferPolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/TransferPolicyLimits"
           }
         }
       }

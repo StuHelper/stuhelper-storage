@@ -13,6 +13,8 @@ type InstanceHealth struct {
 	TrustConsent           *TrustConsent `json:"trust_consent,omitempty"`
 	Revision               int64         `json:"revision"`
 	LimitBytes             int64         `json:"limit_bytes"`
+	FallbackLimitBytes     int64         `json:"fallback_limit_bytes,omitempty"`
+	AlertPercent           int           `json:"alert_percent,omitempty"`
 	UsedBytes              int64         `json:"used_bytes"`
 	ReservedBytes          int64         `json:"reserved_bytes"`
 	ID                     string        `json:"id"`
@@ -76,6 +78,9 @@ type OperationsQuery struct {
 
 func instanceHealth(i Instance, now time.Time) InstanceHealth {
 	out := InstanceHealth{CapacityWarning: i.capacityWarning(), Adapter: i.Adapter, Trusted: i.trustEffective(now), TrustConsent: i.TrustConsent, ID: i.ID, State: i.State, Revision: i.Revision, LimitBytes: i.Limit, UsedBytes: i.Used, ReservedBytes: i.Reserved, AuthorizationExpiresAt: i.ExpiresAt, QuotaExpiresAt: i.QuotaExpiresAt}
+	if i.IsFallback() {
+		out.FallbackLimitBytes, out.AlertPercent = i.FallbackLimit, i.AlertPercent
+	}
 	switch {
 	case !i.Authorized || i.State == "revoked":
 		out.Reason = "authorization_revoked"
@@ -177,7 +182,11 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 		if err != nil {
 			return err
 		}
-		out.Intake = s.schoolIntake(instances, now)
+		restrictedOpen, err := s.restrictedIntakeOpen(tx, false)
+		if err != nil {
+			return err
+		}
+		out.Intake = s.schoolIntake(instances, now, restrictedOpen)
 		byID := make(map[string]Instance, len(instances))
 		for _, i := range instances {
 			byID[i.ID] = i

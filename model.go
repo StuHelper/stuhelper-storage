@@ -382,6 +382,12 @@ type Transaction interface {
 	ContentCleanup(int, string) ([]ContentGroup, error)
 	ExpiredContentHandles(int, time.Time) ([]ContentHandle, error)
 	Lock(string) error
+	TransferPolicy() (TransferPolicy, error)
+	SaveTransferPolicy(TransferPolicy) error
+	AdmitAccountTransfer(account, id string, limit int, rate int64, ttl time.Duration) error
+	RenewAccountTransfer(id string, ttl time.Duration) error
+	ReleaseAccountTransfer(id string) error
+	ReserveAccountBytes(lease string, bytes int) (time.Duration, error)
 	Instance(string) (Instance, error)
 	InstanceSnapshot(string) (Instance, error)
 	InstanceSnapshots([]string) ([]Instance, error)
@@ -389,6 +395,10 @@ type Transaction interface {
 	ContributionCandidates(string, time.Time, int, string) ([]Instance, error)
 	ContributionAdmissionPolicy() (ContributionAdmissionPolicy, error)
 	SaveContributionAdmissionPolicy(ContributionAdmissionPolicy) error
+	RestrictedIntake(lock bool) (RestrictedIntake, error)
+	UpdateRestrictedIntake(RestrictedIntake) error
+	FallbackAlertPercent(instanceID string) (int, error)
+	SaveFallbackAlert(instanceID string, revision int64, percent int) error
 	SaveInstance(Instance) error
 	DeleteRevokedInstance(string) error
 	InstanceReplicas(string) (int64, error)

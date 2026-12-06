@@ -80,9 +80,9 @@ func (o Object) storedBytes() int64 { return storedSize(o.Protection, o.Size) }
 
 // The rollback slot keeps its read keys installed while new restricted writes
 // are paused. Already accepted replicas remain verifiable and repairable.
-func (s *Service) initializeVersion(o *Object) error {
-	if o.Protection.Class == "restricted" && !s.cfg.RestrictedWrites {
-		return ErrRestrictedUnavailable
+func (s *Service) initializeVersion(tx Transaction, o *Object) error {
+	if err := s.requireRestrictedIntake(tx, o.Protection); err != nil {
+		return err
 	}
 	return s.cfg.ContentKeys.initialize(o)
 }

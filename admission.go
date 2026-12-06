@@ -169,16 +169,25 @@ func (s *Service) CheckPlacement(ctx context.Context, p Principal, protections [
 		protections = protections[:1]
 	}
 	stages := make([]admissionStage, 0, len(protections))
+	restricted := false
 	for _, protection := range protections {
-		if protection.Class == "restricted" && !s.cfg.RestrictedWrites {
-			return Intake{Mode: "paused", Reason: ErrRestrictedUnavailable.Error()}, nil
-		}
+		restricted = restricted || protection.Class == "restricted"
 		stages = append(stages, admissionStage{
 			protection: protection, size: storedSize(protection, size), publish: DefaultPolicy().Publish,
 		})
 	}
 	var result Intake
 	err := s.readTx(ctx, func(tx Transaction) error {
+		if restricted {
+			open, err := s.restrictedIntakeOpen(tx, false)
+			if err != nil {
+				return err
+			}
+			if !open {
+				result = Intake{Mode: "paused", Reason: ErrRestrictedUnavailable.Error()}
+				return nil
+			}
+		}
 		candidates, err := tx.Instances(100, "")
 		if err != nil {
 			return err
@@ -200,7 +209,7 @@ type SchoolIntake struct {
 
 // The maximum physical file size is bounded by either a pair of independent
 // contribution budgets or a COS budget. Multi-stage uploads check the joint peak.
-func (s *Service) schoolIntake(instances []Instance, now time.Time) []SchoolIntake {
+func (s *Service) schoolIntake(instances []Instance, now time.Time, restrictedOpen bool) []SchoolIntake {
 	scopes := map[string]bool{}
 	for _, scope := range s.cfg.IntakeScopes {
 		scopes[scope] = true
@@ -214,7 +223,7 @@ func (s *Service) schoolIntake(instances []Instance, now time.Time) []SchoolInta
 	for _, scope := range slices.Sorted(maps.Keys(scopes)) {
 		for _, class := range []string{"public", "quarantine", "restricted"} {
 			p := Protection{Class: class, Scope: scope, Public: class == "public"}
-			if class == "restricted" && !s.cfg.RestrictedWrites {
+			if class == "restricted" && !restrictedOpen {
 				out = append(out, SchoolIntake{Scope: scope, Class: class, Mode: "paused", Reason: ErrRestrictedUnavailable.Error()})
 				continue
 			}

@@ -21,15 +21,80 @@ CREATE INDEX IF NOT EXISTS custody_orphan_purge_after ON storage.custody_operati
 UPDATE storage.custody_operations SET completed_at=transaction_timestamp() WHERE completed_at IS NULL AND (data->>'Complete')::boolean;
 CREATE INDEX IF NOT EXISTS custody_operations_completed_at ON storage.custody_operations(completed_at) WHERE completed_at IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS storage.custody_term_policy_revisions (
+    revision bigint PRIMARY KEY CHECK (revision BETWEEN 0 AND 9007199254740991),
+    max_term_seconds bigint NOT NULL CHECK (max_term_seconds BETWEEN 3600 AND 31622400)
+);
+-- Legacy custody processes upsert this ledger before calling their provider.
+-- Fence newly accepted terms while preserving the deadline of existing consent.
+CREATE OR REPLACE FUNCTION storage.enforce_custody_term_policy() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    current_limit bigint;
+    accepted_until text;
+BEGIN
+    SELECT data->>'Until' INTO accepted_until FROM storage.custody_operations WHERE id=NEW.id;
+    IF FOUND AND accepted_until IS NOT DISTINCT FROM NEW.data->>'Until' THEN
+        RETURN NEW;
+    END IF;
+    SELECT max_term_seconds INTO current_limit FROM storage.custody_term_policy_revisions
+        WHERE revision > 0 ORDER BY revision DESC LIMIT 1;
+    IF FOUND AND (NEW.data->>'Until')::timestamptz > clock_timestamp() + make_interval(secs => current_limit) THEN
+        RAISE EXCEPTION USING ERRCODE='23514', CONSTRAINT='custody_term_policy_limit',
+            MESSAGE='custody term exceeds the effective policy';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION storage.enforce_custody_term_policy() FROM PUBLIC;
+DROP TRIGGER IF EXISTS custody_term_policy_limit ON storage.custody_operations;
+CREATE TRIGGER custody_term_policy_limit BEFORE INSERT ON storage.custody_operations
+FOR EACH ROW EXECUTE FUNCTION storage.enforce_custody_term_policy();
+
 CREATE TABLE IF NOT EXISTS storage.instances (
     id text PRIMARY KEY,
     account_domain text NOT NULL UNIQUE,
     data jsonb NOT NULL
 );
+CREATE TABLE IF NOT EXISTS storage.fallback_alert_revisions (
+    instance_id text NOT NULL REFERENCES storage.instances(id),
+    revision bigint NOT NULL CHECK (revision > 0),
+    alert_percent integer NOT NULL CHECK (alert_percent BETWEEN 1 AND 100),
+    PRIMARY KEY (instance_id, revision)
+);
+-- Earlier hosts replace the instance JSON without reading operating revisions.
+-- Keep their budget readers on the effective projection even before grants are synchronized.
+CREATE OR REPLACE FUNCTION storage.apply_fallback_alert_projection() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+    percent integer;
+BEGIN
+    SELECT alert_percent INTO percent FROM storage.fallback_alert_revisions
+    WHERE instance_id=NEW.id ORDER BY revision DESC LIMIT 1;
+    IF FOUND THEN
+        NEW.data := jsonb_set(NEW.data,'{alert_percent}',to_jsonb(percent));
+    END IF;
+    RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION storage.apply_fallback_alert_projection() FROM PUBLIC;
+DROP TRIGGER IF EXISTS instance_fallback_alert ON storage.instances;
+CREATE TRIGGER instance_fallback_alert BEFORE UPDATE OF data ON storage.instances
+FOR EACH ROW WHEN (
+    NEW.data->>'adapter'='cos' AND NEW.data->>'ownership'='fallback'
+    AND NEW.data->'alert_percent' IS DISTINCT FROM OLD.data->'alert_percent'
+)
+EXECUTE FUNCTION storage.apply_fallback_alert_projection();
 CREATE TABLE IF NOT EXISTS storage.contribution_admission_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
     data jsonb NOT NULL
 );
+CREATE TABLE IF NOT EXISTS storage.restricted_intake (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+    revision bigint NOT NULL CHECK(revision BETWEEN 0 AND 9007199254740991),
+    paused boolean NOT NULL
+);
+INSERT INTO storage.restricted_intake(singleton, revision, paused) VALUES(true, 0, false) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS storage.objects (
     id text PRIMARY KEY,
     data jsonb NOT NULL
@@ -120,6 +185,27 @@ CREATE INDEX IF NOT EXISTS content_handle_group ON storage.content_handles(group
 CREATE INDEX IF NOT EXISTS content_handle_source ON storage.content_handles(source_group_id) WHERE active;
 CREATE INDEX IF NOT EXISTS content_handle_pending ON storage.content_handles(pending_group_id) WHERE active;
 
+-- Older writers use these same UPSERTs but do not read the intake policy.
+-- AFTER INSERT fires only for new rows, including when an UPSERT inserts.
+-- Migration owns the check so it can run before the new runtime grants exist.
+CREATE OR REPLACE FUNCTION storage.fence_restricted_intake_insert() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE intake_paused boolean;
+BEGIN
+    SELECT paused INTO intake_paused FROM storage.restricted_intake WHERE singleton FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'restricted intake settings are unavailable' USING ERRCODE='55000';
+    END IF;
+    IF intake_paused THEN
+        RAISE EXCEPTION 'restricted storage intake is paused' USING ERRCODE='P5S01';
+    END IF;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION storage.fence_restricted_intake_insert() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER restricted_intake_insert AFTER INSERT ON storage.objects FOR EACH ROW
+    WHEN (NEW.data->'protection'->>'class' = 'restricted') EXECUTE FUNCTION storage.fence_restricted_intake_insert();
+CREATE OR REPLACE TRIGGER restricted_intake_insert AFTER INSERT ON storage.content_groups FOR EACH ROW
+    WHEN (NEW.data->'protection'->>'class' = 'restricted') EXECUTE FUNCTION storage.fence_restricted_intake_insert();
+
 REVOKE ALL ON SCHEMA storage FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA storage FROM PUBLIC;
 
@@ -173,3 +259,22 @@ ALTER TABLE storage.owner_closures ADD COLUMN IF NOT EXISTS bindings_done boolea
 ALTER TABLE storage.owner_closures ADD COLUMN IF NOT EXISTS completed_at timestamptz;
 CREATE INDEX IF NOT EXISTS owner_closure_completed ON storage.owner_closures(completed_at,closure_id) WHERE completed_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS owner_closure_cancelled ON storage.owner_closures(changed_at,closure_id) WHERE cancelled;
+
+CREATE TABLE IF NOT EXISTS storage.transfer_policy_revisions (
+    revision bigint PRIMARY KEY CHECK(revision BETWEEN 1 AND 9007199254740991),
+    account_transfers integer NOT NULL CHECK(account_transfers BETWEEN 1 AND 16),
+    account_bytes_per_second bigint NOT NULL CHECK(account_bytes_per_second BETWEEN 1 AND 9007199254740991)
+);
+CREATE TABLE IF NOT EXISTS storage.account_transfer_leases (
+    id text PRIMARY KEY,
+    account_domain text NOT NULL,
+    bytes_per_second bigint NOT NULL CHECK(bytes_per_second>0),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_transfer_leases_domain ON storage.account_transfer_leases(account_domain);
+CREATE INDEX IF NOT EXISTS account_transfer_leases_expiry ON storage.account_transfer_leases(expires_at);
+CREATE TABLE IF NOT EXISTS storage.account_transfer_pacing (
+    account_domain text PRIMARY KEY,
+    next_at timestamptz NOT NULL
+);
+REVOKE ALL ON storage.transfer_policy_revisions,storage.account_transfer_leases,storage.account_transfer_pacing FROM PUBLIC;

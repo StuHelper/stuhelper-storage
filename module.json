@@ -112,7 +112,10 @@
     "STORAGE-23": [
       "operations_commands_test.go#TestOperatorInstanceCommandsFenceReplayAndPreserveCustody",
       "operations_commands_test.go#TestOperatorCommandHTTPContract",
-      "operations_commands_test.go#TestOperatorCommandCannotBypassContributorConsent"
+      "operations_commands_test.go#TestOperatorCommandCannotBypassContributorConsent",
+      "fallback_alert_test.go#TestStorageFallbackAlertHTTPAuthorizationAndReplay",
+      "fallback_alert_test.go#TestStorageFallbackAlertSurvivesLegacyWorkerWriter",
+      "fallback_alert_test.go#TestStorageFallbackAlertSerializesAndRollsBackWithAudit"
     ],
     "STORAGE-24": [
       "operations_commands_test.go#TestOperatorRetryPreservesUnknownWriteAndIsIdempotent",
@@ -223,8 +226,13 @@
     ],
     "STORAGE-43": [
       "admission_policy_test.go#TestAdmissionPolicySelectorsAndDefault",
+      "operations_b03_test.go#TestContributionAdmissionSelectorsHonorCurrentAuthorization",
       "admission_policy_integration_test.go#TestContributionTrustRequiresOwnerConsentAndAdministration",
       "admission_policy_integration_test.go#TestContributionAdmissionNarrowingRepairsVerifiedReplicas"
+    ],
+    "STORAGE-ADMISSION-CATALOG-01": [
+      "admission_catalog_integration_test.go#TestAdmissionSubjectCatalogPreservesLegacyPolicyAndReplay",
+      "admission_catalog_integration_test.go#TestAdmissionSubjectCatalogValidationConcurrencyAndRollback"
     ],
     "STORAGE-44": [
       "quota_test.go#TestProviderQuotaRefreshFailureExpiryAndRecovery",
@@ -237,6 +245,15 @@
     "STORAGE-INTAKE-01": [
       "admission_policy_integration_test.go#TestAdmissionReservesThresholdAndPrefersContributions",
       "admission_policy_integration_test.go#TestAdmissionPlansBothProtectionStagesTogether"
+    ],
+    "SP-31": [
+      "restricted_intake_test.go#TestRestrictedIntakePauseAppliesAcrossInstances",
+      "restricted_intake_test.go#TestRestrictedIntakePauseOrdersEnvelopeAllocations",
+      "restricted_intake_test.go#TestRestrictedIntakeSettingsAuthorizationAndAudit",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseFencesUnawareWriter",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseRollsBackLegacyWriterAfterPause",
+      "restricted_intake_test.go#TestRestrictedIntakeDatabaseFencesBeforeRoleSynchronization",
+      "restricted_intake_test.go#TestRestrictedIntakeHTTPAvailability"
     ],
     "STORAGE-CRYPT-01": [
       "encryption_test.go#TestRestrictedEnvelopeRestoreAndAuthenticatedChunks",
@@ -251,6 +268,14 @@
     ],
     "GUARD-07": [
       "download_guard_test.go#TestStorageDownloadGuardMetersContentAndRange"
+    ],
+    "STORAGE-CUSTODY-TERM-01": [
+      "custody_term_policy_test.go#TestCustodyTermPolicyAppliesOnlyToNewConsent",
+      "custody_term_policy_test.go#TestCustodyTermPolicyHTTPAndConcurrentPublication",
+      "custody_term_policy_test.go#TestCustodyTermPolicyAppliesToOlderOperationWriters"
+    ],
+    "SP-TRANSFER-01": [
+      "transfer_policy_integration_test.go#TestSharedCloudAccountTransferPolicy"
     ]
   }
 }

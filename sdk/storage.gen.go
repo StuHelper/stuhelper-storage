@@ -266,19 +266,22 @@ func (e InstanceState) Valid() bool {
 
 // Defines values for InstanceCommandAction.
 const (
-	Drain   InstanceCommandAction = "drain"
-	Pause   InstanceCommandAction = "pause"
-	Quota   InstanceCommandAction = "quota"
-	Resume  InstanceCommandAction = "resume"
-	Revoke  InstanceCommandAction = "revoke"
-	Trust   InstanceCommandAction = "trust"
-	Untrust InstanceCommandAction = "untrust"
+	Drain         InstanceCommandAction = "drain"
+	FallbackAlert InstanceCommandAction = "fallback_alert"
+	Pause         InstanceCommandAction = "pause"
+	Quota         InstanceCommandAction = "quota"
+	Resume        InstanceCommandAction = "resume"
+	Revoke        InstanceCommandAction = "revoke"
+	Trust         InstanceCommandAction = "trust"
+	Untrust       InstanceCommandAction = "untrust"
 )
 
 // Valid indicates whether the value is a known member of the InstanceCommandAction enum.
 func (e InstanceCommandAction) Valid() bool {
 	switch e {
 	case Drain:
+		return true
+	case FallbackAlert:
 		return true
 	case Pause:
 		return true
@@ -450,6 +453,51 @@ func (e TrustConsentRequestClasses) Valid() bool {
 	}
 }
 
+// Defines values for GetContributionAdmissionPolicyParamsInclude.
+const (
+	GetContributionAdmissionPolicyParamsIncludeSubjectCatalog GetContributionAdmissionPolicyParamsInclude = "subject_catalog"
+)
+
+// Valid indicates whether the value is a known member of the GetContributionAdmissionPolicyParamsInclude enum.
+func (e GetContributionAdmissionPolicyParamsInclude) Valid() bool {
+	switch e {
+	case GetContributionAdmissionPolicyParamsIncludeSubjectCatalog:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplaceContributionAdmissionPolicyParamsInclude.
+const (
+	ReplaceContributionAdmissionPolicyParamsIncludeSubjectCatalog ReplaceContributionAdmissionPolicyParamsInclude = "subject_catalog"
+)
+
+// Valid indicates whether the value is a known member of the ReplaceContributionAdmissionPolicyParamsInclude enum.
+func (e ReplaceContributionAdmissionPolicyParamsInclude) Valid() bool {
+	switch e {
+	case ReplaceContributionAdmissionPolicyParamsIncludeSubjectCatalog:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StorageOperationsParamsInclude.
+const (
+	FallbackCapacity StorageOperationsParamsInclude = "fallback_capacity"
+)
+
+// Valid indicates whether the value is a known member of the StorageOperationsParamsInclude enum.
+func (e StorageOperationsParamsInclude) Valid() bool {
+	switch e {
+	case FallbackCapacity:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StorageOperationsParamsObjectFilter.
 const (
 	All         StorageOperationsParamsObjectFilter = "all"
@@ -521,6 +569,30 @@ type Admission struct {
 	Scope     string    `json:"scope"`
 }
 
+// AdmissionInstance defines model for AdmissionInstance.
+type AdmissionInstance struct {
+	Adapter string `json:"adapter"`
+	Id      string `json:"id"`
+	State   string `json:"state"`
+}
+
+// AdmissionInstancePage defines model for AdmissionInstancePage.
+type AdmissionInstancePage struct {
+	Items      []AdmissionInstance `json:"items"`
+	NextCursor string              `json:"next_cursor"`
+}
+
+// AdmissionOwner defines model for AdmissionOwner.
+type AdmissionOwner struct {
+	OwnerDomain string `json:"owner_domain"`
+}
+
+// AdmissionUser defines model for AdmissionUser.
+type AdmissionUser struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
 // ContributionAdmissionMembership defines model for ContributionAdmissionMembership.
 type ContributionAdmissionMembership struct {
 	GroupIds []string `json:"group_ids"`
@@ -530,11 +602,22 @@ type ContributionAdmissionMembership struct {
 	RoleIds     []string `json:"role_ids"`
 }
 
+// ContributionAdmissionNamedSubject defines model for ContributionAdmissionNamedSubject.
+type ContributionAdmissionNamedSubject struct {
+	Id string `json:"id"`
+
+	// Name Operator-visible name. Surrounding whitespace is trimmed. Control characters are rejected.
+	Name string `json:"name"`
+}
+
 // ContributionAdmissionPolicy Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply.
 type ContributionAdmissionPolicy struct {
 	Memberships []ContributionAdmissionMembership `json:"memberships"`
 	Revision    int64                             `json:"revision"`
 	Rules       []ContributionAdmissionRule       `json:"rules"`
+
+	// SubjectCatalog Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules.
+	SubjectCatalog *ContributionAdmissionSubjectCatalog `json:"subject_catalog,omitempty"`
 }
 
 // ContributionAdmissionRule defines model for ContributionAdmissionRule.
@@ -553,6 +636,12 @@ type ContributionAdmissionRuleLevels string
 
 // ContributionAdmissionRuleSubjectKind Contributor key or membership in a storage-admission role or group.
 type ContributionAdmissionRuleSubjectKind string
+
+// ContributionAdmissionSubjectCatalog Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules.
+type ContributionAdmissionSubjectCatalog struct {
+	Groups []ContributionAdmissionNamedSubject `json:"groups"`
+	Roles  []ContributionAdmissionNamedSubject `json:"roles"`
+}
 
 // ContributionCandidate defines model for ContributionCandidate.
 type ContributionCandidate struct {
@@ -712,6 +801,19 @@ type CustodyResume struct {
 	Revision  int64  `json:"revision"`
 }
 
+// CustodyTermPolicy defines model for CustodyTermPolicy.
+type CustodyTermPolicy struct {
+	HardMaxTermSeconds int64 `json:"hard_max_term_seconds"`
+	MaxTermSeconds     int64 `json:"max_term_seconds"`
+	Revision           int64 `json:"revision"`
+}
+
+// CustodyTermPolicyUpdate defines model for CustodyTermPolicyUpdate.
+type CustodyTermPolicyUpdate struct {
+	ExpectedRevision int64 `json:"expected_revision"`
+	MaxTermSeconds   int64 `json:"max_term_seconds"`
+}
+
 // Instance defines model for Instance.
 type Instance struct {
 	AccountDomain string      `json:"account_domain"`
@@ -756,11 +858,14 @@ type InstanceOwnership string
 // InstanceState defines model for Instance.State.
 type InstanceState string
 
-// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes.
+// InstanceCommand Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged.
 type InstanceCommand struct {
-	Action     InstanceCommandAction `json:"action"`
-	LimitBytes *int64                `json:"limit_bytes,omitempty"`
-	Revision   int64                 `json:"revision"`
+	Action InstanceCommandAction `json:"action"`
+
+	// AlertPercent Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert.
+	AlertPercent *int   `json:"alert_percent,omitempty"`
+	LimitBytes   *int64 `json:"limit_bytes,omitempty"`
+	Revision     int64  `json:"revision"`
 }
 
 // InstanceCommandAction defines model for InstanceCommand.Action.
@@ -768,16 +873,22 @@ type InstanceCommandAction string
 
 // InstanceHealth defines model for InstanceHealth.
 type InstanceHealth struct {
-	AccountHint            *string   `json:"account_hint,omitempty"`
-	Adapter                *string   `json:"adapter,omitempty"`
+	AccountHint *string `json:"account_hint,omitempty"`
+	Adapter     *string `json:"adapter,omitempty"`
+
+	// AlertPercent Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+	AlertPercent           *int      `json:"alert_percent,omitempty"`
 	AuthorizationExpiresAt time.Time `json:"authorization_expires_at"`
 	AvailableBytes         int64     `json:"available_bytes"`
 
 	// CapacityWarning The separately capped fallback allocation is at or above its alert threshold.
-	CapacityWarning *bool     `json:"capacity_warning,omitempty"`
-	Id              string    `json:"id"`
-	LimitBytes      int64     `json:"limit_bytes"`
-	QuotaExpiresAt  time.Time `json:"quota_expires_at"`
+	CapacityWarning *bool `json:"capacity_warning,omitempty"`
+
+	// FallbackLimitBytes Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+	FallbackLimitBytes *int64    `json:"fallback_limit_bytes,omitempty"`
+	Id                 string    `json:"id"`
+	LimitBytes         int64     `json:"limit_bytes"`
+	QuotaExpiresAt     time.Time `json:"quota_expires_at"`
 
 	// Reason Capacity reasons are capacity_unknown when a current observation has not been recorded, capacity_read_failed when the latest quota read failed, and capacity_expired when the last successful read expired.
 	Reason        string        `json:"reason"`
@@ -947,15 +1058,37 @@ type Reference struct {
 
 // ReplicaWriteOff defines model for ReplicaWriteOff.
 type ReplicaWriteOff struct {
-	InstanceRevision int64  `json:"instance_revision"`
-	ObjectRevision   int64  `json:"object_revision"`
-	Reason           string `json:"reason"`
+	InstanceRevision int64 `json:"instance_revision"`
+	ObjectRevision   int64 `json:"object_revision"`
 }
 
 // ReplicaWriteOffResult defines model for ReplicaWriteOffResult.
 type ReplicaWriteOffResult struct {
 	Instance InstanceHealth `json:"instance"`
 	Object   ObjectStatus   `json:"object"`
+}
+
+// RestrictedIntakePolicy defines model for RestrictedIntakePolicy.
+type RestrictedIntakePolicy struct {
+	// Paused The persisted decision shared by storage processes.
+	Paused   bool  `json:"paused"`
+	Revision int64 `json:"revision"`
+}
+
+// RestrictedIntakeStatus defines model for RestrictedIntakeStatus.
+type RestrictedIntakeStatus struct {
+	// CanManage This authenticated operator has current site-wide storage admission management permission.
+	CanManage bool `json:"can_manage"`
+
+	// ControlReady The installed release compatibility floor permits saving the policy.
+	ControlReady bool `json:"control_ready"`
+
+	// DeploymentEnabled The current host can accept restricted writes when the shared policy is open.
+	DeploymentEnabled bool `json:"deployment_enabled"`
+
+	// Paused The persisted decision shared by storage processes.
+	Paused   bool  `json:"paused"`
+	Revision int64 `json:"revision"`
 }
 
 // RetryJob Only blocked jobs with unchanged object, instance, credentials and intent can be retried. Reuses the original remote write identity; unknown writes remain subject to reconciliation.
@@ -980,6 +1113,36 @@ type SchoolIntake struct {
 
 // SchoolIntakeMode defines model for SchoolIntake.Mode.
 type SchoolIntakeMode string
+
+// TransferPolicy defines model for TransferPolicy.
+type TransferPolicy struct {
+	// AccountBytesPerSecond Shared provider account transfer rate in bytes per second.
+	AccountBytesPerSecond int64 `json:"account_bytes_per_second"`
+
+	// AccountTransfers Maximum simultaneous transfers per provider account across Storage processes.
+	AccountTransfers int64 `json:"account_transfers"`
+
+	// Revision Current policy revision. Zero represents the unpublished deployment baseline.
+	Revision int64 `json:"revision"`
+}
+
+// TransferPolicyLimits defines model for TransferPolicyLimits.
+type TransferPolicyLimits struct {
+	// AccountBytesPerSecond Shared provider account transfer rate in bytes per second.
+	AccountBytesPerSecond int64 `json:"account_bytes_per_second"`
+
+	// AccountTransfers Maximum simultaneous transfers per provider account across Storage processes.
+	AccountTransfers int64 `json:"account_transfers"`
+
+	// MinimumBytesPerSecondPerSlot Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count.
+	MinimumBytesPerSecondPerSlot int64 `json:"minimum_bytes_per_second_per_slot"`
+}
+
+// TransferPolicyStatus defines model for TransferPolicyStatus.
+type TransferPolicyStatus struct {
+	Limits TransferPolicyLimits `json:"limits"`
+	Policy TransferPolicy       `json:"policy"`
+}
 
 // TrustConsent defines model for TrustConsent.
 type TrustConsent struct {
@@ -1016,9 +1179,29 @@ type TrustState struct {
 	Trusted         bool          `json:"trusted"`
 }
 
+// GetContributionAdmissionPolicyParams defines parameters for GetContributionAdmissionPolicy.
+type GetContributionAdmissionPolicyParams struct {
+	// Include Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.
+	Include *GetContributionAdmissionPolicyParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// GetContributionAdmissionPolicyParamsInclude defines parameters for GetContributionAdmissionPolicy.
+type GetContributionAdmissionPolicyParamsInclude string
+
 // ReplaceContributionAdmissionPolicyParams defines parameters for ReplaceContributionAdmissionPolicy.
 type ReplaceContributionAdmissionPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// Include Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection.
+	Include        *ReplaceContributionAdmissionPolicyParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+	IdempotencyKey string                                           `json:"Idempotency-Key"`
+}
+
+// ReplaceContributionAdmissionPolicyParamsInclude defines parameters for ReplaceContributionAdmissionPolicy.
+type ReplaceContributionAdmissionPolicyParamsInclude string
+
+// ListContributionAdmissionInstancesParams defines parameters for ListContributionAdmissionInstances.
+type ListContributionAdmissionInstancesParams struct {
+	After *string `form:"after,omitempty" json:"after,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListContributionCandidatesParams defines parameters for ListContributionCandidates.
@@ -1049,6 +1232,11 @@ type CreateCustodyParams struct {
 type ListCustodyOperationsParams struct {
 	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	After *string `form:"after,omitempty" json:"after,omitempty"`
+}
+
+// SetAdminCustodyTermPolicyParams defines parameters for SetAdminCustodyTermPolicy.
+type SetAdminCustodyTermPolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
 // DeleteOwnCustodyParams defines parameters for DeleteOwnCustody.
@@ -1115,6 +1303,8 @@ type AttachReferenceParams struct {
 
 // StorageOperationsParams defines parameters for StorageOperations.
 type StorageOperationsParams struct {
+	// Include Request the effective COS fallback warning threshold and the denominator for its capacity warning.
+	Include       *StorageOperationsParamsInclude      `form:"include,omitempty" json:"include,omitempty"`
 	After         *string                              `form:"after,omitempty" json:"after,omitempty"`
 	Limit         *int                                 `form:"limit,omitempty" json:"limit,omitempty"`
 	FailuresAfter *string                              `form:"failures_after,omitempty" json:"failures_after,omitempty"`
@@ -1123,6 +1313,9 @@ type StorageOperationsParams struct {
 	FailureKind   *StorageOperationsParamsFailureKind  `form:"failure_kind,omitempty" json:"failure_kind,omitempty"`
 	ErrorCode     *string                              `form:"error_code,omitempty" json:"error_code,omitempty"`
 }
+
+// StorageOperationsParamsInclude defines parameters for StorageOperations.
+type StorageOperationsParamsInclude string
 
 // StorageOperationsParamsObjectFilter defines parameters for StorageOperations.
 type StorageOperationsParamsObjectFilter string
@@ -1148,14 +1341,30 @@ type WriteOffUnknownReplicaParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// ReplaceTransferPolicyParams defines parameters for ReplaceTransferPolicy.
+type ReplaceTransferPolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// ReplaceRestrictedIntakePolicyParams defines parameters for ReplaceRestrictedIntakePolicy.
+type ReplaceRestrictedIntakePolicyParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
 // ReplaceContributionAdmissionPolicyJSONRequestBody defines body for ReplaceContributionAdmissionPolicy for application/json ContentType.
 type ReplaceContributionAdmissionPolicyJSONRequestBody = ContributionAdmissionPolicy
+
+// ResolveContributionAdmissionOwnerJSONRequestBody defines body for ResolveContributionAdmissionOwner for application/json ContentType.
+type ResolveContributionAdmissionOwnerJSONRequestBody = AdmissionUser
 
 // ApplyContributionControlJSONRequestBody defines body for ApplyContributionControl for application/json ContentType.
 type ApplyContributionControlJSONRequestBody = ContributionControl
 
 // CreateCustodyJSONRequestBody defines body for CreateCustody for application/json ContentType.
 type CreateCustodyJSONRequestBody = CustodyRequest
+
+// SetAdminCustodyTermPolicyJSONRequestBody defines body for SetAdminCustodyTermPolicy for application/json ContentType.
+type SetAdminCustodyTermPolicyJSONRequestBody = CustodyTermPolicyUpdate
 
 // ResumeCustodyOperationJSONRequestBody defines body for ResumeCustodyOperation for application/json ContentType.
 type ResumeCustodyOperationJSONRequestBody = CustodyResume
@@ -1201,6 +1410,12 @@ type RetryStorageJobJSONRequestBody = RetryJob
 
 // WriteOffUnknownReplicaJSONRequestBody defines body for WriteOffUnknownReplica for application/json ContentType.
 type WriteOffUnknownReplicaJSONRequestBody = ReplicaWriteOff
+
+// ReplaceTransferPolicyJSONRequestBody defines body for ReplaceTransferPolicy for application/json ContentType.
+type ReplaceTransferPolicyJSONRequestBody = TransferPolicy
+
+// ReplaceRestrictedIntakePolicyJSONRequestBody defines body for ReplaceRestrictedIntakePolicy for application/json ContentType.
+type ReplaceRestrictedIntakePolicyJSONRequestBody = RestrictedIntakePolicy
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1279,11 +1494,11 @@ type ClientInterface interface {
 	// GetContributionAdmissionPolicy Read the contribution admission policy as an authorized storage operator
 	//
 	// Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-	GetContributionAdmissionPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetContributionAdmissionPolicy(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceContributionAdmissionPolicyWithBody Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1292,12 +1507,29 @@ type ClientInterface interface {
 
 	// ReplaceContributionAdmissionPolicy Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListContributionAdmissionInstances performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+	//
+	// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+	ListContributionAdmissionInstances(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveContributionAdmissionOwnerWithBody performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwnerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveContributionAdmissionOwner performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwner(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListContributionCandidates performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
 	//
@@ -1347,6 +1579,23 @@ type ClientInterface interface {
 	//
 	// Storage custody only. No contribution consent, admission expansion, or secret readback. Password input is write-only and excluded from logs. Original request IDs are retained for recovery.
 	ListCustodyOperations(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAdminCustodyTermPolicy performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+	//
+	// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+	GetAdminCustodyTermPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetAdminCustodyTermPolicyWithBody performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicyWithBody(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetAdminCustodyTermPolicy performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicy(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResumeCustodyOperationWithBody performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
 	// with any type of body and a specified content type.
@@ -1530,21 +1779,71 @@ type ClientInterface interface {
 	// WriteOffUnknownReplicaWithBody performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithBody(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WriteOffUnknownReplica performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTransferPolicy Read the shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+	//
+	// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+	GetTransferPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceTransferPolicyWithBody Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithBody(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceTransferPolicy Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicy(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRestrictedIntakePolicy Read the shared restricted storage intake policy and deployment availability
+	//
+	// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+	//
+	// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+	GetRestrictedIntakePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceRestrictedIntakePolicyWithBody Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithBody(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceRestrictedIntakePolicy Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicy(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetContributionAdmissionPolicy Read the contribution admission policy as an authorized storage operator
 //
 // Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetContributionAdmissionPolicyRequest(c.Server)
+func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetContributionAdmissionPolicyRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1557,7 +1856,7 @@ func (c *Client) GetContributionAdmissionPolicy(ctx context.Context, reqEditors 
 
 // ReplaceContributionAdmissionPolicyWithBody Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1576,13 +1875,60 @@ func (c *Client) ReplaceContributionAdmissionPolicyWithBody(ctx context.Context,
 
 // ReplaceContributionAdmissionPolicy Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 func (c *Client) ReplaceContributionAdmissionPolicy(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceContributionAdmissionPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListContributionAdmissionInstances performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+//
+// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+func (c *Client) ListContributionAdmissionInstances(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListContributionAdmissionInstancesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveContributionAdmissionOwnerWithBody performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *Client) ResolveContributionAdmissionOwnerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveContributionAdmissionOwnerRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveContributionAdmissionOwner performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *Client) ResolveContributionAdmissionOwner(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveContributionAdmissionOwnerRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1722,6 +2068,53 @@ func (c *Client) CreateCustody(ctx context.Context, params *CreateCustodyParams,
 // Storage custody only. No contribution consent, admission expansion, or secret readback. Password input is write-only and excluded from logs. Original request IDs are retained for recovery.
 func (c *Client) ListCustodyOperations(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListCustodyOperationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAdminCustodyTermPolicy performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+//
+// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+func (c *Client) GetAdminCustodyTermPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAdminCustodyTermPolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetAdminCustodyTermPolicyWithBody performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *Client) SetAdminCustodyTermPolicyWithBody(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetAdminCustodyTermPolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetAdminCustodyTermPolicy performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *Client) SetAdminCustodyTermPolicy(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetAdminCustodyTermPolicyRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2294,7 +2687,7 @@ func (c *Client) RetryStorageJob(ctx context.Context, objectId string, jobId str
 // WriteOffUnknownReplicaWithBody performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 // with any type of body and a specified content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequestWithBody(c.Server, objectId, replicaId, params, contentType, body)
 	if err != nil {
@@ -2310,7 +2703,7 @@ func (c *Client) WriteOffUnknownReplicaWithBody(ctx context.Context, objectId st
 // WriteOffUnknownReplica performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *Client) WriteOffUnknownReplica(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWriteOffUnknownReplicaRequest(c.Server, objectId, replicaId, params, body)
 	if err != nil {
@@ -2323,8 +2716,118 @@ func (c *Client) WriteOffUnknownReplica(ctx context.Context, objectId string, re
 	return c.Client.Do(req)
 }
 
+// GetTransferPolicy Read the shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+//
+// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+func (c *Client) GetTransferPolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTransferPolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceTransferPolicyWithBody Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *Client) ReplaceTransferPolicyWithBody(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceTransferPolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceTransferPolicy Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *Client) ReplaceTransferPolicy(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceTransferPolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRestrictedIntakePolicy Read the shared restricted storage intake policy and deployment availability
+//
+// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+//
+// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+func (c *Client) GetRestrictedIntakePolicy(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRestrictedIntakePolicyRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceRestrictedIntakePolicyWithBody Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *Client) ReplaceRestrictedIntakePolicyWithBody(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceRestrictedIntakePolicyRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceRestrictedIntakePolicy Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *Client) ReplaceRestrictedIntakePolicy(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceRestrictedIntakePolicyRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // NewGetContributionAdmissionPolicyRequest constructs an http.Request for the GetContributionAdmissionPolicy method
-func NewGetContributionAdmissionPolicyRequest(server string) (*http.Request, error) {
+func NewGetContributionAdmissionPolicyRequest(server string, params *GetContributionAdmissionPolicyParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -2340,6 +2843,33 @@ func NewGetContributionAdmissionPolicyRequest(server string) (*http.Request, err
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -2380,6 +2910,33 @@ func NewReplaceContributionAdmissionPolicyRequestWithBody(server string, params 
 		return nil, err
 	}
 
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
@@ -2399,6 +2956,112 @@ func NewReplaceContributionAdmissionPolicyRequestWithBody(server string, params 
 		req.Header.Set("Idempotency-Key", headerParam0)
 
 	}
+
+	return req, nil
+}
+
+// NewListContributionAdmissionInstancesRequest constructs an http.Request for the ListContributionAdmissionInstances method
+func NewListContributionAdmissionInstancesRequest(server string, params *ListContributionAdmissionInstancesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/contribution-admission-policy/instances")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewResolveContributionAdmissionOwnerRequest calls the generic ResolveContributionAdmissionOwner builder with application/json body
+func NewResolveContributionAdmissionOwnerRequest(server string, body ResolveContributionAdmissionOwnerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveContributionAdmissionOwnerRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewResolveContributionAdmissionOwnerRequestWithBody constructs an http.Request for the ResolveContributionAdmissionOwner method, with any body, and a specified content type
+func NewResolveContributionAdmissionOwnerRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/contribution-admission-policy/owner-domain")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -2788,6 +3451,86 @@ func NewListCustodyOperationsRequest(server string, params *ListCustodyOperation
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAdminCustodyTermPolicyRequest constructs an http.Request for the GetAdminCustodyTermPolicy method
+func NewGetAdminCustodyTermPolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/custody/operations/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetAdminCustodyTermPolicyRequest calls the generic SetAdminCustodyTermPolicy builder with application/json body
+func NewSetAdminCustodyTermPolicyRequest(server string, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetAdminCustodyTermPolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewSetAdminCustodyTermPolicyRequestWithBody constructs an http.Request for the SetAdminCustodyTermPolicy method, with any body, and a specified content type
+func NewSetAdminCustodyTermPolicyRequestWithBody(server string, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/custody/operations/policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
 	}
 
 	return req, nil
@@ -3840,6 +4583,18 @@ func NewStorageOperationsRequest(server string, params *StorageOperationsParams)
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.Include != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include", *params.Include, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.After != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -4132,6 +4887,166 @@ func NewWriteOffUnknownReplicaRequestWithBody(server string, objectId string, re
 	return req, nil
 }
 
+// NewGetTransferPolicyRequest constructs an http.Request for the GetTransferPolicy method
+func NewGetTransferPolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/operations/transfer-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceTransferPolicyRequest calls the generic ReplaceTransferPolicy builder with application/json body
+func NewReplaceTransferPolicyRequest(server string, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceTransferPolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceTransferPolicyRequestWithBody constructs an http.Request for the ReplaceTransferPolicy method, with any body, and a specified content type
+func NewReplaceTransferPolicyRequestWithBody(server string, params *ReplaceTransferPolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/operations/transfer-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewGetRestrictedIntakePolicyRequest constructs an http.Request for the GetRestrictedIntakePolicy method
+func NewGetRestrictedIntakePolicyRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/restricted-intake-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceRestrictedIntakePolicyRequest calls the generic ReplaceRestrictedIntakePolicy builder with application/json body
+func NewReplaceRestrictedIntakePolicyRequest(server string, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceRestrictedIntakePolicyRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceRestrictedIntakePolicyRequestWithBody constructs an http.Request for the ReplaceRestrictedIntakePolicy method, with any body, and a specified content type
+func NewReplaceRestrictedIntakePolicyRequestWithBody(server string, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/storage/restricted-intake-policy")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -4181,11 +5096,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-	GetContributionAdmissionPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error)
+	GetContributionAdmissionPolicyWithResponse(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error)
 
 	// ReplaceContributionAdmissionPolicyWithBodyWithResponse Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -4194,12 +5109,33 @@ type ClientWithResponsesInterface interface {
 
 	// ReplaceContributionAdmissionPolicyWithResponse Replace the current revision of the contribution admission policy
 	//
-	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+	// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /api/v1/storage/contribution-admission-policy (the `ReplaceContributionAdmissionPolicy` operationId).
 	ReplaceContributionAdmissionPolicyWithResponse(ctx context.Context, params *ReplaceContributionAdmissionPolicyParams, body ReplaceContributionAdmissionPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceContributionAdmissionPolicyResponse, error)
+
+	// ListContributionAdmissionInstancesWithResponse performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+	//
+	// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListContributionAdmissionInstancesWithResponse(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*ListContributionAdmissionInstancesResponse, error)
+
+	// ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResolveContributionAdmissionOwnerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error)
+
+	// ResolveContributionAdmissionOwnerWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+	ResolveContributionAdmissionOwnerWithResponse(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error)
 
 	// ListContributionCandidatesWithResponse performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
 	//
@@ -4263,6 +5199,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListCustodyOperationsWithResponse(ctx context.Context, params *ListCustodyOperationsParams, reqEditors ...RequestEditorFn) (*ListCustodyOperationsResponse, error)
+
+	// GetAdminCustodyTermPolicyWithResponse performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+	//
+	// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAdminCustodyTermPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAdminCustodyTermPolicyResponse, error)
+
+	// SetAdminCustodyTermPolicyWithBodyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SetAdminCustodyTermPolicyWithBodyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error)
+
+	// SetAdminCustodyTermPolicyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+	SetAdminCustodyTermPolicyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error)
 
 	// ResumeCustodyOperationWithBodyWithResponse performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
 	// with any type of body and a specified content type.
@@ -4494,7 +5451,7 @@ type ClientWithResponsesInterface interface {
 	// WriteOffUnknownReplicaWithBodyWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	WriteOffUnknownReplicaWithBodyWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
@@ -4502,8 +5459,62 @@ type ClientWithResponsesInterface interface {
 	// WriteOffUnknownReplicaWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+	// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 	WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error)
+
+	// GetTransferPolicyWithResponse Read the shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+	GetTransferPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTransferPolicyResponse, error)
+
+	// ReplaceTransferPolicyWithBodyWithResponse Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithBodyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error)
+
+	// ReplaceTransferPolicyWithResponse Publish a shared provider account transfer policy
+	//
+	// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+	ReplaceTransferPolicyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error)
+
+	// GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
+	//
+	// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+	GetRestrictedIntakePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRestrictedIntakePolicyResponse, error)
+
+	// ReplaceRestrictedIntakePolicyWithBodyWithResponse Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithBodyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error)
+
+	// ReplaceRestrictedIntakePolicyWithResponse Pause or resume new restricted storage intake
+	//
+	// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+	ReplaceRestrictedIntakePolicyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error)
 }
 
 type GetContributionAdmissionPolicyResponse struct {
@@ -4511,6 +5522,8 @@ type GetContributionAdmissionPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ContributionAdmissionPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Problem
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -4522,6 +5535,11 @@ type GetContributionAdmissionPolicyResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetContributionAdmissionPolicyResponse) GetJSON200() *ContributionAdmissionPolicy {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetContributionAdmissionPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -4645,6 +5663,144 @@ func (r ReplaceContributionAdmissionPolicyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReplaceContributionAdmissionPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListContributionAdmissionInstancesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AdmissionInstancePage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON200() *AdmissionInstancePage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListContributionAdmissionInstancesResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListContributionAdmissionInstancesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListContributionAdmissionInstancesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListContributionAdmissionInstancesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListContributionAdmissionInstancesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResolveContributionAdmissionOwnerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AdmissionOwner
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON200() *AdmissionOwner {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ResolveContributionAdmissionOwnerResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveContributionAdmissionOwnerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveContributionAdmissionOwnerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveContributionAdmissionOwnerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveContributionAdmissionOwnerResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5275,6 +6431,151 @@ func (r ListCustodyOperationsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListCustodyOperationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAdminCustodyTermPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CustodyTermPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON200() *CustodyTermPolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetAdminCustodyTermPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAdminCustodyTermPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAdminCustodyTermPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAdminCustodyTermPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAdminCustodyTermPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetAdminCustodyTermPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CustodyTermPolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON200() *CustodyTermPolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SetAdminCustodyTermPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SetAdminCustodyTermPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetAdminCustodyTermPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetAdminCustodyTermPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetAdminCustodyTermPolicyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7585,13 +8886,310 @@ func (r WriteOffUnknownReplicaResponse) ContentType() string {
 	return ""
 }
 
+type GetTransferPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TransferPolicyStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON200() *TransferPolicyStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetTransferPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTransferPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTransferPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTransferPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTransferPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReplaceTransferPolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TransferPolicyStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON200() *TransferPolicyStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON413() *Problem {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReplaceTransferPolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceTransferPolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceTransferPolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceTransferPolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceTransferPolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetRestrictedIntakePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RestrictedIntakeStatus
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON200() *RestrictedIntakeStatus {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetRestrictedIntakePolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRestrictedIntakePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRestrictedIntakePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRestrictedIntakePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRestrictedIntakePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReplaceRestrictedIntakePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RestrictedIntakePolicy
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Problem
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Problem
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Problem
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Problem
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Problem
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON200() *RestrictedIntakePolicy {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON400() *Problem {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON401() *Problem {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON403() *Problem {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON409() *Problem {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON413() *Problem {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReplaceRestrictedIntakePolicyResponse) GetJSON503() *Problem {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceRestrictedIntakePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceRestrictedIntakePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceRestrictedIntakePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceRestrictedIntakePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetContributionAdmissionPolicyWithResponse Read the contribution admission policy as an authorized storage operator
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/storage/contribution-admission-policy (the `GetContributionAdmissionPolicy` operationId).
-func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error) {
-	rsp, err := c.GetContributionAdmissionPolicy(ctx, reqEditors...)
+func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx context.Context, params *GetContributionAdmissionPolicyParams, reqEditors ...RequestEditorFn) (*GetContributionAdmissionPolicyResponse, error) {
+	rsp, err := c.GetContributionAdmissionPolicy(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -7600,7 +9198,7 @@ func (c *ClientWithResponses) GetContributionAdmissionPolicyWithResponse(ctx con
 
 // ReplaceContributionAdmissionPolicyWithBodyWithResponse Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7615,7 +9213,7 @@ func (c *ClientWithResponses) ReplaceContributionAdmissionPolicyWithBodyWithResp
 
 // ReplaceContributionAdmissionPolicyWithResponse Replace the current revision of the contribution admission policy
 //
-// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+// Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7626,6 +9224,45 @@ func (c *ClientWithResponses) ReplaceContributionAdmissionPolicyWithResponse(ctx
 		return nil, err
 	}
 	return ParseReplaceContributionAdmissionPolicyResponse(rsp)
+}
+
+// ListContributionAdmissionInstancesWithResponse performs a GET /api/v1/storage/contribution-admission-policy/instances (the `ListContributionAdmissionInstances` operationId) request.
+//
+// List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListContributionAdmissionInstancesWithResponse(ctx context.Context, params *ListContributionAdmissionInstancesParams, reqEditors ...RequestEditorFn) (*ListContributionAdmissionInstancesResponse, error) {
+	rsp, err := c.ListContributionAdmissionInstances(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListContributionAdmissionInstancesResponse(rsp)
+}
+
+// ResolveContributionAdmissionOwnerWithBodyWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request,
+// with any type of body and a specified content type.
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResolveContributionAdmissionOwnerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error) {
+	rsp, err := c.ResolveContributionAdmissionOwnerWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveContributionAdmissionOwnerResponse(rsp)
+}
+
+// ResolveContributionAdmissionOwnerWithResponse performs a POST /api/v1/storage/contribution-admission-policy/owner-domain (the `ResolveContributionAdmissionOwner` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy.
+func (c *ClientWithResponses) ResolveContributionAdmissionOwnerWithResponse(ctx context.Context, body ResolveContributionAdmissionOwnerJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveContributionAdmissionOwnerResponse, error) {
+	rsp, err := c.ResolveContributionAdmissionOwner(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveContributionAdmissionOwnerResponse(rsp)
 }
 
 // ListContributionCandidatesWithResponse performs a GET /api/v1/storage/contributions (the `ListContributionCandidates` operationId) request.
@@ -7743,6 +9380,45 @@ func (c *ClientWithResponses) ListCustodyOperationsWithResponse(ctx context.Cont
 		return nil, err
 	}
 	return ParseListCustodyOperationsResponse(rsp)
+}
+
+// GetAdminCustodyTermPolicyWithResponse performs a GET /api/v1/storage/custody/operations/policy (the `GetAdminCustodyTermPolicy` operationId) request.
+//
+// Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAdminCustodyTermPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.GetAdminCustodyTermPolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAdminCustodyTermPolicyResponse(rsp)
+}
+
+// SetAdminCustodyTermPolicyWithBodyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request,
+// with any type of body and a specified content type.
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SetAdminCustodyTermPolicyWithBodyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.SetAdminCustodyTermPolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetAdminCustodyTermPolicyResponse(rsp)
+}
+
+// SetAdminCustodyTermPolicyWithResponse performs a PUT /api/v1/storage/custody/operations/policy (the `SetAdminCustodyTermPolicy` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration.
+func (c *ClientWithResponses) SetAdminCustodyTermPolicyWithResponse(ctx context.Context, params *SetAdminCustodyTermPolicyParams, body SetAdminCustodyTermPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetAdminCustodyTermPolicyResponse, error) {
+	rsp, err := c.SetAdminCustodyTermPolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetAdminCustodyTermPolicyResponse(rsp)
 }
 
 // ResumeCustodyOperationWithBodyWithResponse performs a POST /api/v1/storage/custody/operations/{id}/resume (the `ResumeCustodyOperation` operationId) request,
@@ -8203,7 +9879,7 @@ func (c *ClientWithResponses) RetryStorageJobWithResponse(ctx context.Context, o
 // WriteOffUnknownReplicaWithBodyWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request,
 // with any type of body and a specified content type.
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) WriteOffUnknownReplicaWithBodyWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error) {
@@ -8217,13 +9893,103 @@ func (c *ClientWithResponses) WriteOffUnknownReplicaWithBodyWithResponse(ctx con
 // WriteOffUnknownReplicaWithResponse performs a POST /api/v1/storage/operations/objects/{object_id}/replicas/{replica_id}/writeoff (the `WriteOffUnknownReplica` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason.
+// Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically.
 func (c *ClientWithResponses) WriteOffUnknownReplicaWithResponse(ctx context.Context, objectId string, replicaId string, params *WriteOffUnknownReplicaParams, body WriteOffUnknownReplicaJSONRequestBody, reqEditors ...RequestEditorFn) (*WriteOffUnknownReplicaResponse, error) {
 	rsp, err := c.WriteOffUnknownReplica(ctx, objectId, replicaId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseWriteOffUnknownReplicaResponse(rsp)
+}
+
+// GetTransferPolicyWithResponse Read the shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/storage/operations/transfer-policy (the `GetTransferPolicy` operationId).
+func (c *ClientWithResponses) GetTransferPolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTransferPolicyResponse, error) {
+	rsp, err := c.GetTransferPolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTransferPolicyResponse(rsp)
+}
+
+// ReplaceTransferPolicyWithBodyWithResponse Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *ClientWithResponses) ReplaceTransferPolicyWithBodyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error) {
+	rsp, err := c.ReplaceTransferPolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceTransferPolicyResponse(rsp)
+}
+
+// ReplaceTransferPolicyWithResponse Publish a shared provider account transfer policy
+//
+// Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/operations/transfer-policy (the `ReplaceTransferPolicy` operationId).
+func (c *ClientWithResponses) ReplaceTransferPolicyWithResponse(ctx context.Context, params *ReplaceTransferPolicyParams, body ReplaceTransferPolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceTransferPolicyResponse, error) {
+	rsp, err := c.ReplaceTransferPolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceTransferPolicyResponse(rsp)
+}
+
+// GetRestrictedIntakePolicyWithResponse Read the shared restricted storage intake policy and deployment availability
+//
+// Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/storage/restricted-intake-policy (the `GetRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) GetRestrictedIntakePolicyWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.GetRestrictedIntakePolicy(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRestrictedIntakePolicyResponse(rsp)
+}
+
+// ReplaceRestrictedIntakePolicyWithBodyWithResponse Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) ReplaceRestrictedIntakePolicyWithBodyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.ReplaceRestrictedIntakePolicyWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceRestrictedIntakePolicyResponse(rsp)
+}
+
+// ReplaceRestrictedIntakePolicyWithResponse Pause or resume new restricted storage intake
+//
+// Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /api/v1/storage/restricted-intake-policy (the `ReplaceRestrictedIntakePolicy` operationId).
+func (c *ClientWithResponses) ReplaceRestrictedIntakePolicyWithResponse(ctx context.Context, params *ReplaceRestrictedIntakePolicyParams, body ReplaceRestrictedIntakePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	rsp, err := c.ReplaceRestrictedIntakePolicy(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceRestrictedIntakePolicyResponse(rsp)
 }
 
 // ParseGetContributionAdmissionPolicyResponse parses an HTTP response from a GetContributionAdmissionPolicyWithResponse call
@@ -8246,6 +10012,13 @@ func ParseGetContributionAdmissionPolicyResponse(rsp *http.Response) (*GetContri
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Problem
@@ -8328,6 +10101,114 @@ func ParseReplaceContributionAdmissionPolicyResponse(rsp *http.Response) (*Repla
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListContributionAdmissionInstancesResponse parses an HTTP response from a ListContributionAdmissionInstancesWithResponse call
+func ParseListContributionAdmissionInstancesResponse(rsp *http.Response) (*ListContributionAdmissionInstancesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListContributionAdmissionInstancesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AdmissionInstancePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveContributionAdmissionOwnerResponse parses an HTTP response from a ResolveContributionAdmissionOwnerWithResponse call
+func ParseResolveContributionAdmissionOwnerResponse(rsp *http.Response) (*ResolveContributionAdmissionOwnerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveContributionAdmissionOwnerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AdmissionOwner
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
@@ -8853,6 +10734,121 @@ func ParseListCustodyOperationsResponse(rsp *http.Response) (*ListCustodyOperati
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAdminCustodyTermPolicyResponse parses an HTTP response from a GetAdminCustodyTermPolicyWithResponse call
+func ParseGetAdminCustodyTermPolicyResponse(rsp *http.Response) (*GetAdminCustodyTermPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAdminCustodyTermPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CustodyTermPolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetAdminCustodyTermPolicyResponse parses an HTTP response from a SetAdminCustodyTermPolicyWithResponse call
+func ParseSetAdminCustodyTermPolicyResponse(rsp *http.Response) (*SetAdminCustodyTermPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetAdminCustodyTermPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CustodyTermPolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Problem
@@ -10834,6 +12830,243 @@ func ParseWriteOffUnknownReplicaResponse(rsp *http.Response) (*WriteOffUnknownRe
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTransferPolicyResponse parses an HTTP response from a GetTransferPolicyWithResponse call
+func ParseGetTransferPolicyResponse(rsp *http.Response) (*GetTransferPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTransferPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TransferPolicyStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceTransferPolicyResponse parses an HTTP response from a ReplaceTransferPolicyWithResponse call
+func ParseReplaceTransferPolicyResponse(rsp *http.Response) (*ReplaceTransferPolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceTransferPolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TransferPolicyStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRestrictedIntakePolicyResponse parses an HTTP response from a GetRestrictedIntakePolicyWithResponse call
+func ParseGetRestrictedIntakePolicyResponse(rsp *http.Response) (*GetRestrictedIntakePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRestrictedIntakePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RestrictedIntakeStatus
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceRestrictedIntakePolicyResponse parses an HTTP response from a ReplaceRestrictedIntakePolicyWithResponse call
+func ParseReplaceRestrictedIntakePolicyResponse(rsp *http.Response) (*ReplaceRestrictedIntakePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceRestrictedIntakePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RestrictedIntakePolicy
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Problem

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -23,9 +24,10 @@ type ContributionAdmissionMembership struct {
 }
 
 type ContributionAdmissionPolicy struct {
-	Revision    int64                             `json:"revision"`
-	Rules       []ContributionAdmissionRule       `json:"rules"`
-	Memberships []ContributionAdmissionMembership `json:"memberships"`
+	Revision       int64                                `json:"revision"`
+	Rules          []ContributionAdmissionRule          `json:"rules"`
+	Memberships    []ContributionAdmissionMembership    `json:"memberships"`
+	SubjectCatalog *ContributionAdmissionSubjectCatalog `json:"subject_catalog,omitempty"`
 }
 
 func validOwnerDomain(v string) bool {
@@ -153,6 +155,53 @@ func (s *Service) ContributionAdmissionPolicy(ctx context.Context, p Principal) 
 	return result, err
 }
 
+type AdmissionInstance struct {
+	ID      string `json:"id"`
+	Adapter string `json:"adapter"`
+	State   string `json:"state"`
+}
+
+type AdmissionInstancePage struct {
+	Items      []AdmissionInstance `json:"items"`
+	NextCursor string              `json:"next_cursor"`
+}
+
+func (s *Service) AdmissionInstances(ctx context.Context, actor Principal, limit int, after string) (AdmissionInstancePage, error) {
+	out := AdmissionInstancePage{Items: []AdmissionInstance{}}
+	if err := s.authorize(ctx, actor, "storage.admissions.read", admissionPolicyObject, Protection{}); err != nil {
+		return out, err
+	}
+	if limit < 1 || limit > 100 || (after != "" && !validID(after)) {
+		return out, ErrInput
+	}
+	err := s.readTx(ctx, func(tx Transaction) error {
+		instances, err := tx.Instances(limit, after)
+		if err != nil {
+			return err
+		}
+		for _, instance := range instances {
+			out.Items = append(out.Items, AdmissionInstance{ID: instance.ID, Adapter: instance.Adapter, State: instance.State})
+		}
+		if len(instances) == limit {
+			out.NextCursor = instances[len(instances)-1].ID
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ResolveContributionAdmissionOwner keeps storage's contributor selector behind
+// the current policy-management permission.
+func (s *Service) ResolveContributionAdmissionOwner(ctx context.Context, actor, selected Principal) (string, error) {
+	if err := s.authorize(ctx, actor, "storage.admissions.manage", admissionPolicyObject, Protection{}); err != nil {
+		return "", err
+	}
+	if !selected.Valid() {
+		return "", ErrInput
+	}
+	return ContributionOwnerDomain(selected), nil
+}
+
 func (s *Service) ReplaceContributionAdmissionPolicy(ctx context.Context, p Principal, key string, policy ContributionAdmissionPolicy) (ContributionAdmissionPolicy, error) {
 	var result ContributionAdmissionPolicy
 	guard := func(Transaction) error {
@@ -161,6 +210,13 @@ func (s *Service) ReplaceContributionAdmissionPolicy(ctx context.Context, p Prin
 	err := s.mutation(ctx, p, "storage.admissions.manage", admissionPolicyObject, key, policy, guard, func(tx Transaction) (any, error) {
 		if !policy.valid() {
 			return nil, ErrInput
+		}
+		if policy.SubjectCatalog != nil {
+			normalized, err := policy.SubjectCatalog.normalized()
+			if err != nil {
+				return nil, err
+			}
+			policy.SubjectCatalog = &normalized
 		}
 		if err := tx.Lock("instance-registry"); err != nil {
 			return nil, err
@@ -172,8 +228,16 @@ func (s *Service) ReplaceContributionAdmissionPolicy(ctx context.Context, p Prin
 		if policy.Revision != previous.Revision {
 			return nil, ErrConflict
 		}
-		if err := s.applyContributionAdmissionLevels(ctx, tx, p, policy); err != nil {
-			return nil, err
+		hasCatalog := policy.SubjectCatalog != nil
+		if !hasCatalog {
+			policy.SubjectCatalog = previous.SubjectCatalog
+		}
+		// Catalog-only changes have no effects on storage placement.
+		changed := !reflect.DeepEqual(policy.Rules, previous.Rules) || !reflect.DeepEqual(policy.Memberships, previous.Memberships)
+		if !hasCatalog || changed {
+			if err := s.applyContributionAdmissionLevels(ctx, tx, p, policy); err != nil {
+				return nil, err
+			}
 		}
 		policy.Revision++
 		if err := tx.SaveContributionAdmissionPolicy(policy); err != nil {

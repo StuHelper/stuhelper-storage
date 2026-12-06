@@ -209,7 +209,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manual verification of the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, Idempotency-Key, and a non-empty sanitized verification reason. */
+        /** @description Operator write-off for an ambiguous unknown-begin replica (issued_write=true and empty remote locator) after manually verifying the isolated provider directory. Requires storage.operations.manage, exact object and instance revisions, and Idempotency-Key. The action records the actor, verification time and object automatically. */
         post: operations["writeOffUnknownReplica"];
         delete?: never;
         options?: never;
@@ -406,6 +406,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/restricted-intake-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the shared restricted storage intake policy and deployment availability
+         * @description Requires current site-wide storage admission read permission. The deployment and control flags describe this backend. A closed deployment cannot be reopened from this endpoint.
+         */
+        get: operations["getRestrictedIntakePolicy"];
+        /**
+         * Pause or resume new restricted storage intake
+         * @description Requires current site-wide storage admission management permission and the installed deployment compatibility floor. The update uses the current revision and an idempotency key. Pause blocks new intake and new encryption envelopes after it commits. Existing envelopes remain usable. A resume cannot override the deployment setting.
+         */
+        put: operations["replaceRestrictedIntakePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/contribution-admission-policy": {
         parameters: {
             query?: never;
@@ -417,9 +441,43 @@ export interface paths {
         get: operations["getContributionAdmissionPolicy"];
         /**
          * Replace the current revision of the contribution admission policy
-         * @description Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. A stale revision returns conflict. Idempotent retries return the original response.
+         * @description Requires dedicated storage admission management permission. Applies the update and records audit evidence atomically. An omitted subject_catalog preserves saved names. A supplied subject_catalog replaces the two name catalogs without changing any IDs or references. A stale revision returns conflict. Idempotent retries return the original result projected according to the include parameter.
          */
         put: operations["replaceContributionAdmissionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/contribution-admission-policy/owner-domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Resolve the storage contributor handle for a selected platform user. Requires current storage.admissions.manage permission. This operation does not change the admission policy. */
+        post: operations["resolveContributionAdmissionOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/contribution-admission-policy/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List storage instance candidates for the admission rule editor. Requires current storage.admissions.read permission. Driver, state and instance ID are sufficient for selection. */
+        get: operations["listContributionAdmissionInstances"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -438,6 +496,48 @@ export interface paths {
         get: operations["getOwnStorageTrustConsent"];
         /** @description Record or withdraw the authenticated owner’s scoped consent. Empty classes withdraw consent. An administrator must separately approve trust. Restricted consent covers application-encrypted content only. */
         put: operations["setOwnStorageTrustConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/custody/operations/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reads the effective maximum term for new or renewed user custody consent and its hard deployment ceiling. Requires storage.custody.operations.policy.manage at global scope. */
+        get: operations["getAdminCustodyTermPolicy"];
+        /** @description Publishes a new maximum term, using the current revision and an idempotency key. Requires storage.custody.operations.policy.manage at global scope. Past consent, existing instances and already accepted requests keep their recorded expiration. */
+        put: operations["setAdminCustodyTermPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/operations/transfer-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the shared provider account transfer policy
+         * @description Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker.
+         */
+        get: operations["getTransferPolicy"];
+        /**
+         * Publish a shared provider account transfer policy
+         * @description Requires the current site-wide storage.operations.transfer-policy.manage capability. Limits apply to the same provider account across the main process and the independent worker. Cannot exceed the deployed per-account or global hard limits. Existing transfers retain their admission. Stale revisions and idempotency mismatches return storage_conflict.
+         */
+        put: operations["replaceTransferPolicy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -655,6 +755,13 @@ export interface components {
             account_hint?: string;
             /** @description The separately capped fallback allocation is at or above its alert threshold. */
             capacity_warning?: boolean;
+            /**
+             * Format: int64
+             * @description Hard allocation of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity.
+             */
+            fallback_limit_bytes?: number;
+            /** @description Effective warning threshold percentage of the private COS fallback. Returned on its fallback_alert command or when the operations list opts into fallback_capacity. */
+            alert_percent?: number;
         };
         ObjectHealth: {
             id: string;
@@ -718,20 +825,21 @@ export interface components {
             object_revision: number;
             /** Format: int64 */
             instance_revision: number;
-            reason: string;
         };
         ReplicaWriteOffResult: {
             instance: components["schemas"]["InstanceHealth"];
             object: components["schemas"]["ObjectStatus"];
         };
-        /** @description Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. */
+        /** @description Current instance revision required. limit_bytes is required only for quota. Resume applies only to paused, still-authorized instances; it does not renew authorization. Quota cannot fall below used plus reserved bytes. fallback_alert applies only to the private COS fallback, persists the warning threshold across worker restarts, and leaves all write limits unchanged. */
         InstanceCommand: {
             /** Format: int64 */
             revision: number;
             /** @enum {string} */
-            action: "pause" | "resume" | "drain" | "revoke" | "quota" | "trust" | "untrust";
+            action: "pause" | "resume" | "drain" | "revoke" | "quota" | "trust" | "untrust" | "fallback_alert";
             /** Format: int64 */
             limit_bytes?: number;
+            /** @description Warning threshold percentage of the private COS fallback hard allocation, counting used and reserved bytes. Required only for fallback_alert. */
+            alert_percent?: number;
         };
         /** @description Only blocked jobs with unchanged object, instance, credentials and intent can be retried. Reuses the original remote write identity; unknown writes remain subject to reconciliation. */
         RetryJob: {
@@ -888,12 +996,48 @@ export interface components {
             role_ids: string[];
             group_ids: string[];
         };
+        AdmissionUser: {
+            issuer: string;
+            subject: string;
+        };
+        AdmissionOwner: {
+            owner_domain: string;
+        };
+        RestrictedIntakePolicy: {
+            /** Format: int64 */
+            revision: number;
+            /** @description The persisted decision shared by storage processes. */
+            paused: boolean;
+        };
+        RestrictedIntakeStatus: {
+            /** Format: int64 */
+            revision: number;
+            /** @description The persisted decision shared by storage processes. */
+            paused: boolean;
+            /** @description The current host can accept restricted writes when the shared policy is open. */
+            deployment_enabled: boolean;
+            /** @description The installed release compatibility floor permits saving the policy. */
+            control_ready: boolean;
+            /** @description This authenticated operator has current site-wide storage admission management permission. */
+            can_manage: boolean;
+        };
+        ContributionAdmissionNamedSubject: {
+            id: string;
+            /** @description Operator-visible name. Surrounding whitespace is trimmed. Control characters are rejected. */
+            name: string;
+        };
+        /** @description Storage-private display names. IDs and trimmed names must each be unique within their own role or group list. Names are case-sensitive and are never evaluated by admission rules. */
+        ContributionAdmissionSubjectCatalog: {
+            roles: components["schemas"]["ContributionAdmissionNamedSubject"][];
+            groups: components["schemas"]["ContributionAdmissionNamedSubject"][];
+        };
         /** @description Complete policy snapshot. Instance-specific selectors precede global selectors. Contributor selectors precede role and group selectors at the same instance specificity. Equally specific role or group selectors intersect. Empty levels deny; no match defaults to public. Per-account authorization, school and protection controls still apply. */
         ContributionAdmissionPolicy: {
             /** Format: int64 */
             revision: number;
             rules: components["schemas"]["ContributionAdmissionRule"][];
             memberships: components["schemas"]["ContributionAdmissionMembership"][];
+            subject_catalog?: components["schemas"]["ContributionAdmissionSubjectCatalog"];
         };
         TrustConsentRequest: {
             /** Format: int64 */
@@ -931,6 +1075,67 @@ export interface components {
             /** Format: int64 */
             max_file_bytes: number;
             reason?: string;
+        };
+        AdmissionInstance: {
+            id: string;
+            adapter: string;
+            state: string;
+        };
+        AdmissionInstancePage: {
+            items: components["schemas"]["AdmissionInstance"][];
+            next_cursor: string;
+        };
+        CustodyTermPolicy: {
+            /** Format: int64 */
+            revision: number;
+            /** Format: int64 */
+            max_term_seconds: number;
+            /** Format: int64 */
+            hard_max_term_seconds: number;
+        };
+        CustodyTermPolicyUpdate: {
+            /** Format: int64 */
+            expected_revision: number;
+            /** Format: int64 */
+            max_term_seconds: number;
+        };
+        TransferPolicy: {
+            /**
+             * Format: int64
+             * @description Current policy revision. Zero represents the unpublished deployment baseline.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description Maximum simultaneous transfers per provider account across Storage processes.
+             */
+            account_transfers: number;
+            /**
+             * Format: int64
+             * @description Shared provider account transfer rate in bytes per second.
+             */
+            account_bytes_per_second: number;
+        };
+        TransferPolicyLimits: {
+            /**
+             * Format: int64
+             * @description Maximum simultaneous transfers per provider account across Storage processes.
+             */
+            account_transfers: number;
+            /**
+             * Format: int64
+             * @description Shared provider account transfer rate in bytes per second.
+             */
+            account_bytes_per_second: number;
+            /**
+             * Format: int64
+             * @description Minimum bandwidth per configured concurrent slot to fit the deployed maximum object and existing transfer lease. Multiply by the requested account transfer count.
+             */
+            minimum_bytes_per_second_per_slot: number;
+        };
+        TransferPolicyStatus: {
+            policy: components["schemas"]["TransferPolicy"];
+            limits: components["schemas"]["TransferPolicyLimits"];
         };
     };
     responses: never;
@@ -2150,6 +2355,8 @@ export interface operations {
     storageOperations: {
         parameters: {
             query?: {
+                /** @description Request the effective COS fallback warning threshold and the denominator for its capacity warning. */
+                include?: "fallback_capacity";
                 after?: string;
                 limit?: number;
                 failures_after?: string;
@@ -2785,7 +2992,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current operation state; pending is not completion. */
+            /** @description Effective custody policy for new user consent. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3647,7 +3854,7 @@ export interface operations {
             };
         };
     };
-    getContributionAdmissionPolicy: {
+    getRestrictedIntakePolicy: {
         parameters: {
             query?: never;
             header?: never;
@@ -3662,7 +3869,146 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["RestrictedIntakeStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceRestrictedIntakePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestrictedIntakePolicy"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestrictedIntakePolicy"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Settings, the deployment compatibility floor or restricted intake are unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContributionAdmissionPolicy: {
+        parameters: {
+            query?: {
+                /** @description Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection. */
+                include?: "subject_catalog";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ContributionAdmissionPolicy"];
+                };
+            };
+            /** @description Invalid response projection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Stable sanitized error */
@@ -3696,7 +4042,10 @@ export interface operations {
     };
     replaceContributionAdmissionPolicy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Include the optional Storage-private role and group name catalog in the response. Omit to receive the legacy policy projection. */
+                include?: "subject_catalog";
+            };
             header: {
                 "Idempotency-Key": string;
             };
@@ -3756,6 +4105,125 @@ export interface operations {
             };
             /** @description Stable sanitized error */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolveContributionAdmissionOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdmissionUser"];
+            };
+        };
+        responses: {
+            /** @description Pseudonymous storage contributor handle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionOwner"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContributionAdmissionInstances: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current instance candidates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionInstancePage"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3914,6 +4382,269 @@ export interface operations {
             };
             /** @description Stable sanitized error */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAdminCustodyTermPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current custody authorization limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTermPolicy"];
+                };
+            };
+            /** @description Invalid request or term outside deployment limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Current site-wide custody policy permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setAdminCustodyTermPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustodyTermPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Saved revision or original idempotent result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyTermPolicy"];
+                };
+            };
+            /** @description Invalid request or term outside deployment limits */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Current site-wide custody policy permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Revision or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTransferPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferPolicyStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceTransferPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferPolicy"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferPolicyStatus"];
+                };
+            };
+            /** @description Stable sanitized error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stable sanitized error */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

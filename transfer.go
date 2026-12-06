@@ -279,6 +279,7 @@ func (s *Service) readSource(ctx context.Context, o Object, excluded string) (*s
 	if err != nil {
 		return nil, err
 	}
+	busy := false
 	for _, r := range replicas {
 		if r.ID == excluded || r.State != "healthy" || r.ObjectRevision != o.Revision || r.VerifiedAt.Before(s.now().Add(-s.cfg.VerificationAge)) {
 			continue
@@ -312,6 +313,7 @@ func (s *Service) readSource(ctx context.Context, o Object, excluded string) (*s
 			if errors.Is(err, ErrIntegrity) || errors.Is(err, ErrNotFound) {
 				_ = s.markCorrupt(ctx, o, r)
 			}
+			busy = busy || errors.Is(err, errAccountTransferBusy)
 			continue
 		}
 		err = s.repo.Transaction(ctx, func(tx Transaction) error {
@@ -329,6 +331,9 @@ func (s *Service) readSource(ctx context.Context, o Object, excluded string) (*s
 			continue
 		}
 		return f, nil
+	}
+	if busy {
+		return nil, errAccountTransferBusy
 	}
 	return nil, ErrUnavailable
 }
@@ -607,7 +612,7 @@ func (s *Service) RunOne(ctx context.Context, worker string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	workCtx, cancel := context.WithTimeout(ctx, s.cfg.Lease)
+	workCtx, cancel := context.WithTimeout(context.WithValue(ctx, backgroundTransferKey{}, true), s.cfg.Lease)
 	defer cancel()
 	switch j.Kind {
 	case "replicate":
@@ -698,6 +703,13 @@ func (s *Service) failJob(ctx context.Context, expected Job, cause error) error 
 		}
 		j.ErrorCode = errorCode(cause)
 		j.State = "pending"
+		if errors.Is(cause, errAccountTransferBusy) {
+			// Contention did not consume a provider attempt. Leave the job
+			// eligible and let the claiming executor apply its error backoff.
+			j.Attempts = max(0, j.Attempts-1)
+			j.AvailableAt = s.now()
+			return tx.SaveJob(j)
+		}
 		j.AvailableAt = s.now().Add(time.Duration(min(j.Attempts, 60)) * 5 * time.Second)
 		if j.Attempts >= s.cfg.MaxAttempts || errors.Is(cause, ErrDenied) {
 			j.State = "blocked"
