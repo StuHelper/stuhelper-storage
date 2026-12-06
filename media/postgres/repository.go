@@ -500,9 +500,9 @@ func (r *Repository) AcknowledgeEvent(ctx context.Context, id string) error {
 	return safe(e)
 }
 func (r *Repository) CheckRuntime(ctx context.Context) error {
-	var super, createDB, createRole, ownerSchema, storageAccess bool
-	e := r.DB.QueryRowContext(ctx, `SELECT rolsuper,rolcreatedb,rolcreaterole,(SELECT pg_has_role(current_user,nspowner,'MEMBER') OR has_schema_privilege(current_user,oid,'CREATE') FROM pg_namespace WHERE nspname='media'),COALESCE((SELECT has_schema_privilege(current_user,oid,'USAGE') FROM pg_namespace WHERE nspname='storage'),false) FROM pg_roles WHERE rolname=current_user`).Scan(&super, &createDB, &createRole, &ownerSchema, &storageAccess)
-	if e != nil || super || createDB || createRole || ownerSchema || storageAccess {
+	var super, createDB, createRole, ownerSchema, foreignAccess bool
+	e := r.DB.QueryRowContext(ctx, `SELECT rolsuper,rolcreatedb,rolcreaterole,(SELECT pg_has_role(current_user,nspowner,'MEMBER') OR has_schema_privilege(current_user,oid,'CREATE') FROM pg_namespace WHERE nspname='media'),EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('storage','media','contribution','public','information_schema') AND NOT starts_with(nspname,'pg_') AND has_schema_privilege(current_user,oid,'USAGE,CREATE')) FROM pg_roles WHERE rolname=current_user`).Scan(&super, &createDB, &createRole, &ownerSchema, &foreignAccess)
+	if e != nil || super || createDB || createRole || ownerSchema || foreignAccess {
 		return media.ErrDenied
 	}
 	for _, table := range []string{"media.audit", "media.operational_policy_revisions", "media.lifecycle_policy_revisions", "media.upload_purpose_policy_revisions"} {
