@@ -36,8 +36,12 @@ func (s *Service) CommandInstance(ctx context.Context, p Principal, id, key stri
 	if command.Action == "trust" || command.Action == "untrust" {
 		permission = "storage.admissions.manage"
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
 	authorize := func(Transaction) error { return s.authorize(ctx, p, permission, id, Protection{}) }
-	err := s.mutation(ctx, p, "storage.operations.manage", id, key, command, authorize, func(tx Transaction) (any, error) {
+	err = s.mutation(ctx, p, "storage.operations.manage", id, key, command, authorize, func(tx Transaction) (any, error) {
 		if command.Action == "trust" || command.Action == "untrust" {
 			if err := tx.Lock("instance-registry"); err != nil {
 				return nil, err
@@ -128,7 +132,7 @@ func (s *Service) CommandInstance(ctx context.Context, p Principal, id, key stri
 		if err = s.emit(ctx, tx, p, "storage.instance."+command.Action, i.ID, i.Revision); err != nil {
 			return nil, err
 		}
-		return instanceHealth(i, s.now()), nil
+		return instanceHealth(applySafetyMarginFloor(i, marginFloor), s.now()), nil
 	}, &out)
 	return out, err
 }
@@ -249,6 +253,10 @@ func (s *Service) WriteOffUnknownReplica(ctx context.Context, p Principal, objec
 	if !validID(objectID) || !validID(replicaID) || input.ObjectRevision < 1 || input.InstanceRevision < 1 {
 		return out, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
 	var object Object
 	guard := func(tx Transaction) error {
 		if err := tx.Lock("object:" + objectID); err != nil {
@@ -261,7 +269,7 @@ func (s *Service) WriteOffUnknownReplica(ctx context.Context, p Principal, objec
 		}
 		return s.authorize(ctx, p, "storage.operations.manage", objectID, object.Protection)
 	}
-	err := s.mutation(ctx, p, "storage.operations.writeoff", objectID+":"+replicaID, key, input, guard, func(tx Transaction) (any, error) {
+	err = s.mutation(ctx, p, "storage.operations.writeoff", objectID+":"+replicaID, key, input, guard, func(tx Transaction) (any, error) {
 		if object.Revision != input.ObjectRevision {
 			return nil, ErrStale
 		}
@@ -408,11 +416,11 @@ func (s *Service) WriteOffUnknownReplica(ctx context.Context, p Principal, objec
 		if err := tx.Event(Event{ID: newID(), Type: "storage.replica.writeoff", ObjectID: object.ID, Revision: object.Revision, Time: s.now(), Actor: p, AuditResult: "success", AuditSchool: object.Protection.Scope, TraceParent: TraceParentFromContext(ctx), SchoolID: eventSchoolID(object.Protection)}); err != nil {
 			return nil, err
 		}
-		st, err := s.status(tx, object)
+		st, err := s.status(tx, object, marginFloor)
 		if err != nil {
 			return nil, err
 		}
-		return ReplicaWriteOffResult{Instance: instanceHealth(i, s.now()), Object: st}, nil
+		return ReplicaWriteOffResult{Instance: instanceHealth(applySafetyMarginFloor(i, marginFloor), s.now()), Object: st}, nil
 	}, &out)
 	return out, err
 }

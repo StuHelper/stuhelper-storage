@@ -9,7 +9,7 @@ import (
 
 // reserveMinimum reserves every stage against the same locked capacity ledger.
 // Ingest claims the first held replica, then schedules the remaining copies.
-func (s *Service) reserveMinimum(tx Transaction, objects ...Object) error {
+func (s *Service) reserveMinimum(tx Transaction, marginFloor int64, objects ...Object) error {
 	copies := make([][]Replica, len(objects))
 	for n, o := range objects {
 		if o.State == "deleting" || o.State == "deleted" {
@@ -32,7 +32,7 @@ func (s *Service) reserveMinimum(tx Transaction, objects ...Object) error {
 		for _, r := range copies[n] {
 			i := instances[r.InstanceID]
 			stage.copies[i.ID] = r
-			if healthyVerifiedReplica(r, o, i, now, s.cfg.VerificationAge) || reservationUsable(r, o, i, now) {
+			if healthyVerifiedReplica(r, o, i, now, s.cfg.VerificationAge) || reservationUsable(r, o, applySafetyMarginFloor(i, marginFloor), now) {
 				stage.existing++
 				stage.existingCOS = stage.existingCOS || i.IsFallback()
 			}
@@ -40,7 +40,7 @@ func (s *Service) reserveMinimum(tx Transaction, objects ...Object) error {
 		}
 		stages[n] = stage
 	}
-	selected, intake := planAdmission(candidates, stages, now)
+	selected, intake := planAdmission(applySafetyMarginFloorSlice(candidates, marginFloor), stages, now)
 	if intake.Reason != "" {
 		return intakeError(intake.Reason)
 	}
@@ -74,7 +74,7 @@ func reservationUsable(r Replica, o Object, i Instance, now time.Time) bool {
 	return i.CanWrite(o.Protection, o.storedBytes(), now)
 }
 
-func (s *Service) firstIngestReplica(tx Transaction, o Object) (Replica, bool, error) {
+func (s *Service) firstIngestReplica(tx Transaction, marginFloor int64, o Object) (Replica, bool, error) {
 	replicas, err := tx.Replicas(o.ID)
 	if err != nil {
 		return Replica{}, false, err
@@ -99,7 +99,7 @@ func (s *Service) firstIngestReplica(tx Transaction, o Object) (Replica, bool, e
 		if r.State != "held" {
 			return Replica{}, false, ErrConflict
 		}
-		if !reservationUsable(r, o, i, s.now()) {
+		if !reservationUsable(r, o, applySafetyMarginFloor(i, marginFloor), s.now()) {
 			return Replica{}, false, ErrCapacity
 		}
 		if first.ID == "" || fallback && !i.IsFallback() {
@@ -110,7 +110,7 @@ func (s *Service) firstIngestReplica(tx Transaction, o Object) (Replica, bool, e
 	if first.ID != "" {
 		return first, false, nil
 	}
-	planned, err := s.plan(tx, o, 1)
+	planned, err := s.plan(tx, marginFloor, o, 1)
 	if err != nil {
 		return Replica{}, false, err
 	}
@@ -176,8 +176,12 @@ func (s *Service) CheckPlacement(ctx context.Context, p Principal, protections [
 			protection: protection, size: storedSize(protection, size), publish: DefaultPolicy().Publish,
 		})
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Intake{}, err
+	}
 	var result Intake
-	err := s.readTx(ctx, func(tx Transaction) error {
+	err = s.readTx(ctx, func(tx Transaction) error {
 		if restricted {
 			open, err := s.restrictedIntakeOpen(tx, false)
 			if err != nil {
@@ -192,7 +196,7 @@ func (s *Service) CheckPlacement(ctx context.Context, p Principal, protections [
 		if err != nil {
 			return err
 		}
-		_, result = planAdmission(candidates, stages, s.now())
+		_, result = planAdmission(applySafetyMarginFloorSlice(candidates, marginFloor), stages, s.now())
 		return nil
 	})
 	return result, err

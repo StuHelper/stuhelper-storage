@@ -41,7 +41,11 @@ func (s *Service) SummarizeContributions(ctx context.Context, p Principal) (Cont
 	if err := s.authorize(ctx, p, "storage.contributions.summary", "", Protection{}); err != nil {
 		return out, err
 	}
-	err := s.readTx(ctx, func(tx Transaction) error {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = s.readTx(ctx, func(tx Transaction) error {
 		now := s.now()
 		out = ContributionSummary{Status: "idle", ObservedAt: now}
 		for page, after := 0, ""; page < 1000; page++ {
@@ -73,7 +77,7 @@ func (s *Service) SummarizeContributions(ctx context.Context, p Principal) (Cont
 					out.DeclaredBytes += ctrl.LimitBytes
 				}
 				if i.currentPlacementQuota(now) {
-					h := instanceHealth(i, now)
+					h := instanceHealth(applySafetyMarginFloor(i, marginFloor), now)
 					out.ActiveInstances++
 					if h.AvailableBytes > math.MaxInt64-out.AvailableBytes {
 						return ErrUnavailable
@@ -112,7 +116,11 @@ func (s *Service) ListContributionCandidates(ctx context.Context, p Principal, o
 	if e := s.authorize(ctx, p, "storage.contributions.read", "", Protection{}); e != nil {
 		return out, e
 	}
-	e := s.readTx(ctx, func(tx Transaction) error {
+	marginFloor, e := s.instanceSafetyMarginFloor(ctx)
+	if e != nil {
+		return out, e
+	}
+	e = s.readTx(ctx, func(tx Transaction) error {
 		now := s.now()
 		items, e := tx.ContributionCandidates(owner, now, n+1, after)
 		if e != nil {
@@ -123,7 +131,7 @@ func (s *Service) ListContributionCandidates(ctx context.Context, p Principal, o
 			out.NextCursor = items[n-1].ID
 		}
 		for _, i := range items {
-			health := i.candidateHealth(now)
+			health := applySafetyMarginFloor(i, marginFloor).candidateHealth(now)
 			out.Items = append(out.Items, ContributionCandidate{
 				ID:                     i.ID,
 				Adapter:                i.Adapter,
@@ -178,10 +186,10 @@ type ContributionSnapshot struct {
 	SnapshotAt             time.Time            `json:"-"`
 }
 
-func (s *Service) contributionSnapshot(tx Transaction, i Instance) (ContributionSnapshot, error) {
+func (s *Service) contributionSnapshot(tx Transaction, i Instance, marginFloor int64) (ContributionSnapshot, error) {
 	remaining, err := tx.InstanceReplicas(i.ID)
 	now := s.now()
-	h := instanceHealth(i, now)
+	h := instanceHealth(applySafetyMarginFloor(i, marginFloor), now)
 	return ContributionSnapshot{
 		InstanceID: i.ID, Adapter: i.Adapter, Revision: i.Revision, Control: i.ContributionControl,
 		State: i.State, Authorized: i.Authorized, AuthorizationExpiresAt: i.ExpiresAt, QuotaExpiresAt: i.QuotaExpiresAt,
@@ -197,7 +205,11 @@ func (s *Service) InspectContribution(ctx context.Context, p Principal, id, owne
 	if err := s.authorize(ctx, p, "storage.contributions.read", id, Protection{}); err != nil {
 		return out, err
 	}
-	err := s.readTx(ctx, func(tx Transaction) error {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = s.readTx(ctx, func(tx Transaction) error {
 		i, err := tx.InstanceSnapshot(id)
 		if err != nil {
 			return err
@@ -205,7 +217,7 @@ func (s *Service) InspectContribution(ctx context.Context, p Principal, id, owne
 		if i.Ownership != "contributor" || i.OwnerDomain != owner {
 			return ErrDenied
 		}
-		out, err = s.contributionSnapshot(tx, i)
+		out, err = s.contributionSnapshot(tx, i, marginFloor)
 		if err != nil {
 			return err
 		}
@@ -226,8 +238,12 @@ func (s *Service) ApplyContribution(ctx context.Context, p Principal, id string,
 	if err := s.authorize(ctx, p, "storage.contributions.manage", id, Protection{}); err != nil {
 		return out, err
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
 	c.Until = c.Until.UTC()
-	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		i, err := tx.Instance(id)
 		if err != nil {
 			return err
@@ -251,7 +267,7 @@ func (s *Service) ApplyContribution(ctx context.Context, p Principal, id string,
 				if requestHash(want) != requestHash(previous) {
 					return ErrConflict
 				}
-				out, err = s.contributionSnapshot(tx, i)
+				out, err = s.contributionSnapshot(tx, i, marginFloor)
 				if err != nil {
 					return err
 				}
@@ -294,7 +310,7 @@ func (s *Service) ApplyContribution(ctx context.Context, p Principal, id string,
 		if old := i.ContributionControl; (c.State == "active" || c.State == "paused") &&
 			(old == nil || old.State == "draining" && c.State == "active" ||
 				ContributionConditionsExpand(old.LimitBytes, old.PersonalReserve, c.LimitBytes, c.PersonalReserve)) {
-			limit, err := i.ownerCapacity(s.now()).ContributionLimit(c.PersonalReserve)
+			limit, err := applySafetyMarginFloor(i, marginFloor).ownerCapacity(s.now()).ContributionLimit(c.PersonalReserve)
 			if err != nil {
 				return err
 			}
@@ -319,7 +335,7 @@ func (s *Service) ApplyContribution(ctx context.Context, p Principal, id string,
 		if err = s.emit(ctx, tx, p, "storage.instance.contribution", id, i.Revision); err != nil {
 			return err
 		}
-		out, err = s.contributionSnapshot(tx, i)
+		out, err = s.contributionSnapshot(tx, i, marginFloor)
 		return err
 	})
 	return out, err

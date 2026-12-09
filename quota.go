@@ -173,9 +173,13 @@ func (s *Service) InspectOwnerCapacities(ctx context.Context, actor, owner Princ
 	if len(ids) == 0 {
 		return result, nil
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	domain := ContributionOwnerDomain(owner)
 	var failed []Instance
-	err := s.readTx(ctx, func(tx Transaction) error {
+	err = s.readTx(ctx, func(tx Transaction) error {
 		instances, err := tx.InstanceSnapshots(ids)
 		if err != nil {
 			return err
@@ -183,7 +187,7 @@ func (s *Service) InspectOwnerCapacities(ctx context.Context, actor, owner Princ
 		now := s.now()
 		for _, i := range instances {
 			if i.Ownership == "contributor" && i.OwnerDomain == domain {
-				result[i.ID] = i.ownerCapacity(now)
+				result[i.ID] = applySafetyMarginFloor(i, marginFloor).ownerCapacity(now)
 				if i.QuotaObservation.ReadFailed {
 					failed = append(failed, i)
 				}

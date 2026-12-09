@@ -129,6 +129,10 @@ func New(s *media.Service, a Authenticator, max int64) (http.Handler, error) {
 		},
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if vals := r.Header.Values("If-None-Match"); len(vals) > 1 {
+			r = r.Clone(r.Context())
+			r.Header.Set("If-None-Match", strings.Join(vals, ", "))
+		}
 		handler, pattern := mux.Handler(r)
 		if pattern == "" {
 			handler.ServeHTTP(routeErrorWriter{w}, r)
@@ -652,23 +656,59 @@ func applyContentHeaders(w http.ResponseWriter, v media.Version, requestedDispos
 	w.Header().Set("ETag", `"`+v.SHA256+`"`)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Cookie, Authorization")
 }
 
-func ifNoneMatch(raw, etag string) bool {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return false
-	}
-	if raw == "*" {
-		return true
-	}
-	for _, part := range strings.Split(raw, ",") {
-		candidate := strings.TrimSpace(part)
-		if strings.HasPrefix(candidate, "W/") {
-			candidate = strings.TrimSpace(strings.TrimPrefix(candidate, "W/"))
-		}
-		if candidate == etag {
-			return true
+func ifNoneMatch(values []string, etag string) bool {
+	for _, raw := range values {
+		i := 0
+		for i < len(raw) {
+			for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == ',') {
+				i++
+			}
+			if i >= len(raw) {
+				break
+			}
+			if raw[i] == '*' {
+				j := i + 1
+				for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+					j++
+				}
+				if j == len(raw) || raw[j] == ',' {
+					return true
+				}
+				for i < len(raw) && raw[i] != ',' {
+					i++
+				}
+				continue
+			}
+			if strings.HasPrefix(raw[i:], "W/") {
+				i += 2
+				for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
+					i++
+				}
+			}
+			if i < len(raw) && raw[i] == '"' {
+				start := i
+				i++
+				for i < len(raw) {
+					if raw[i] == '"' {
+						i++
+						break
+					}
+					i++
+				}
+				if raw[start:i] == etag {
+					return true
+				}
+				for i < len(raw) && raw[i] != ',' {
+					i++
+				}
+				continue
+			}
+			for i < len(raw) && raw[i] != ',' {
+				i++
+			}
 		}
 	}
 	return false
@@ -760,10 +800,11 @@ func (h *handler) HeadReference(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	etag := `"` + v.SHA256 + `"`
-	if ifNoneMatch(r.Header.Get("If-None-Match"), etag) {
+	if ifNoneMatch(r.Header.Values("If-None-Match"), etag) {
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Vary", "Cookie, Authorization")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -786,10 +827,11 @@ func (h *handler) DownloadReference(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	etag := `"` + v.SHA256 + `"`
-	if ifNoneMatch(r.Header.Get("If-None-Match"), etag) {
+	if ifNoneMatch(r.Header.Values("If-None-Match"), etag) {
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Vary", "Cookie, Authorization")
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

@@ -97,10 +97,14 @@ func (s *Service) Ingest(ctx context.Context, p Principal, id, key string, src i
 }
 
 func (s *Service) commitStagedIngest(ctx context.Context, p Principal, id string, o Object, f *stagedFile) (Status, error) {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var job Job
 	var replica Replica
 	already := false
-	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		current, err := s.objectGuard(ctx, tx, p, "storage.objects.upload", id)
 		if err != nil {
 			return err
@@ -108,7 +112,7 @@ func (s *Service) commitStagedIngest(ctx context.Context, p Principal, id string
 		if current.Revision != o.Revision || current.State == "deleting" || current.State == "deleted" {
 			return ErrStale
 		}
-		chosen, exists, err := s.firstIngestReplica(tx, o)
+		chosen, exists, err := s.firstIngestReplica(tx, marginFloor, o)
 		already = exists
 		replica = chosen
 		if err != nil || already {
@@ -225,6 +229,10 @@ func (s *Service) openObjectDownload(ctx context.Context, p Principal, id string
 		return err
 	}
 	defer release()
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return err
+	}
 	var o Object
 	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		var err error
@@ -232,7 +240,7 @@ func (s *Service) openObjectDownload(ctx context.Context, p Principal, id string
 		if err != nil {
 			return err
 		}
-		st, err := s.status(tx, o)
+		st, err := s.status(tx, o, marginFloor)
 		if err != nil {
 			return err
 		}
@@ -461,6 +469,14 @@ func (s *Service) snapshotJob(ctx context.Context, j Job, cleanup bool) (Object,
 	})
 	return o, r, i, err
 }
+
+type jobFinalizedError struct {
+	err error
+}
+
+func (e jobFinalizedError) Error() string { return e.err.Error() }
+func (e jobFinalizedError) Unwrap() error { return e.err }
+
 func (s *Service) writeReplica(ctx context.Context, j Job, src io.Reader) error {
 	o, r, i, err := s.snapshotJob(ctx, j, false)
 	if err != nil {
@@ -492,19 +508,59 @@ func (s *Service) writeReplica(ctx context.Context, j Job, src io.Reader) error 
 	if src == nil {
 		return ErrNotFound
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return err
+	}
 	issue := func() error {
-		return s.repo.Transaction(ctx, func(tx Transaction) error {
-			_, current, _, _, err := s.jobState(ctx, tx, j, false)
+		capacityRejected := false
+		txErr := s.repo.Transaction(ctx, func(tx Transaction) error {
+			obj, current, inst, jobRow, err := s.jobState(ctx, tx, j, false)
 			if err != nil {
 				return err
 			}
 			if current.IssuedWrite {
 				return ErrUnknown
 			}
+			effectiveInst := applySafetyMarginFloor(inst, marginFloor)
+			if current.Reserved {
+				effectiveInst.Reserved = max(0, effectiveInst.Reserved-obj.storedBytes())
+			}
+			if !effectiveInst.CanWrite(obj.Protection, obj.storedBytes(), s.now()) {
+				// No remote upload has been issued yet: release the stale reservation
+				// and retire this unissued replica/job atomically so placement or the
+				// verified single-COS publish exception is not blocked by a dead hold.
+				if current.Reserved {
+					inst.Reserved = max(0, inst.Reserved-obj.storedBytes())
+					if err := tx.SaveInstance(inst); err != nil {
+						return err
+					}
+					current.Reserved = false
+				}
+				current.State = "deleted"
+				if err := tx.SaveReplica(current); err != nil {
+					return err
+				}
+				jobRow.State = "done"
+				jobRow.CompletedAt = s.now()
+				jobRow.ErrorCode = "capacity"
+				if err := tx.SaveJob(jobRow); err != nil {
+					return err
+				}
+				capacityRejected = true
+				return nil
+			}
 			current.IssuedWrite = true
 			current.State = "writing"
 			return tx.SaveReplica(current)
 		})
+		if txErr != nil {
+			return txErr
+		}
+		if capacityRejected {
+			return jobFinalizedError{err: ErrCapacity}
+		}
+		return nil
 	}
 	checkpoint := func(remote Locator) error {
 		if remote.ID == "" || len(remote.ID) > 2048 || len(remote.Revision) > 512 {
@@ -649,6 +705,11 @@ func (s *Service) RunOne(ctx context.Context, worker string) (bool, error) {
 		err = ErrInput
 	}
 	if err != nil {
+		var finalized jobFinalizedError
+		if errors.As(err, &finalized) {
+			s.observe("job_"+j.Kind, j.ObjectID, j.ID, finalized.err)
+			return true, finalized.err
+		}
 		s.observe("job_"+j.Kind, j.ObjectID, j.ID, err)
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
