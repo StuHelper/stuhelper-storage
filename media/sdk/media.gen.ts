@@ -1734,6 +1734,8 @@ export interface operations {
                     ETag?: string;
                     "Accept-Ranges"?: string;
                     "Content-Disposition"?: string;
+                    "Cache-Control"?: string;
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1746,6 +1748,8 @@ export interface operations {
                     ETag?: string;
                     "Accept-Ranges"?: string;
                     "Content-Range"?: string;
+                    "Cache-Control"?: string;
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1757,6 +1761,8 @@ export interface operations {
                 headers: {
                     ETag?: string;
                     "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -1814,6 +1820,8 @@ export interface operations {
                     ETag?: string;
                     "Accept-Ranges"?: string;
                     "Content-Disposition"?: string;
+                    "Cache-Control"?: string;
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -1823,6 +1831,8 @@ export interface operations {
                 headers: {
                     ETag?: string;
                     "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

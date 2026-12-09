@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/policy"
 )
 
 type Config struct {
@@ -34,6 +37,7 @@ type Config struct {
 	BytesPerSecond            int64
 	AccountBytesPerSecond     int64
 	Observer                  Observer
+	Policies                  *policy.Store
 }
 type Service struct {
 	repo         Repository
@@ -212,14 +216,41 @@ func (s *Service) checkIdempotency(ctx context.Context, p Principal, action, id,
 	return hit, err
 }
 
+const createDigestVersionPrefix = "v2:"
+
+func createRequestHash(r CreateRequest) string {
+	return createDigestVersionPrefix + requestHash(r)
+}
+
+func legacyCreateDigest(rawReq CreateRequest) string {
+	legacy := rawReq
+	if legacy.Policy == (Policy{}) {
+		legacy.Policy = Policy{Target: int(defaultTargetReplicas), Publish: 2}
+	}
+	return requestHash(legacy)
+}
+
+func matchesCreateDigest(saved string, rawReq CreateRequest) bool {
+	if saved == createRequestHash(rawReq) {
+		return true
+	}
+	if strings.HasPrefix(saved, createDigestVersionPrefix) {
+		return false
+	}
+	return saved == legacyCreateDigest(rawReq)
+}
+
 // mutation persists the exact replay response with its audit/outbox effects.
 // Current authorization is checked even when returning an earlier response.
 func (s *Service) mutation(ctx context.Context, p Principal, action, id, key string, request any, guard func(Transaction) error, apply func(Transaction) (any, error), out any) error {
+	return s.mutationWithDigest(ctx, p, action, id, key, requestHash(request), "", guard, apply, out)
+}
+
+func (s *Service) mutationWithDigest(ctx context.Context, p Principal, action, id, key, hash, legacyDigest string, guard func(Transaction) error, apply func(Transaction) (any, error), out any) error {
 	if !validKey(key) || !p.Valid() {
 		return ErrInput
 	}
 	operation := requestHash([]string{p.Issuer, p.Subject, action, id, key})
-	hash := requestHash(request)
 	return s.repo.Transaction(ctx, func(tx Transaction) error {
 		if err := tx.Lock("operation:" + operation); err != nil {
 			return err
@@ -229,7 +260,11 @@ func (s *Service) mutation(ctx context.Context, p Principal, action, id, key str
 		}
 		previous, err := tx.Idempotency(operation)
 		if err == nil && previous.ExpiresAt.After(s.now()) {
-			if previous.Digest != hash {
+			matched := previous.Digest == hash
+			if !matched && legacyDigest != "" && !strings.HasPrefix(previous.Digest, createDigestVersionPrefix) {
+				matched = previous.Digest == legacyDigest
+			}
+			if !matched {
 				return ErrConflict
 			}
 			if json.Unmarshal(previous.Result, out) != nil {
@@ -557,23 +592,34 @@ func (s *Service) Create(ctx context.Context, p Principal, key string, r CreateR
 	if r.ReuseFrom != "" {
 		return out, ErrInput
 	}
+	rawReq := r
 	if r.Policy == (Policy{}) {
-		r.Policy = DefaultPolicy()
+		pDefault, err := s.defaultPolicy(ctx)
+		if err != nil {
+			return out, err
+		}
+		r.Policy = pDefault
+	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
 	}
 	if r.Size < 1 || r.Size > s.cfg.MaxObjectSize || !digest.MatchString(r.SHA256) || !r.Protection.Valid() || !r.Policy.Valid() || r.ClientKey != "" && !validID(r.ClientKey) {
 		return out, ErrInput
 	}
-	err := s.mutation(ctx, p, "storage.objects.create", "", key, r, func(tx Transaction) error { return s.authorize(ctx, p, "storage.objects.create", "", r.Protection) }, func(tx Transaction) (any, error) {
+	createDigest := createRequestHash(rawReq)
+	legacyDigest := legacyCreateDigest(rawReq)
+	err = s.mutationWithDigest(ctx, p, "storage.objects.create", "", key, createDigest, legacyDigest, func(tx Transaction) error { return s.authorize(ctx, p, "storage.objects.create", "", r.Protection) }, func(tx Transaction) (any, error) {
 		o := Object{ContentGroup: r.ContentGroup, ID: newID(), Owner: p, Size: r.Size, SHA256: r.SHA256, Protection: r.Protection, Policy: r.Policy, Revision: 1, State: "pending", CreatedAt: s.now(), References: []Reference{}}
 		if r.ClientKey != "" {
 			o.ID = requestHash([]string{"client-object", p.Issuer, p.Subject, r.ClientKey})
-			o.CreationHash = requestHash(r)
+			o.CreationHash = createDigest
 			if err := tx.Lock("object:" + o.ID); err != nil {
 				return nil, err
 			}
 			existing, err := tx.Object(o.ID)
 			if err == nil {
-				if existing.Owner != p || existing.CreationHash != o.CreationHash {
+				if existing.Owner != p || !matchesCreateDigest(existing.CreationHash, rawReq) {
 					return nil, ErrConflict
 				}
 				action := "storage.objects.read"
@@ -583,7 +629,7 @@ func (s *Service) Create(ctx context.Context, p Principal, key string, r CreateR
 				if err := s.authorize(ctx, p, action, existing.ID, existing.Protection); err != nil {
 					return nil, err
 				}
-				return s.status(tx, existing)
+				return s.status(tx, existing, marginFloor)
 			}
 			if !errors.Is(err, ErrNotFound) {
 				return nil, err
@@ -596,14 +642,14 @@ func (s *Service) Create(ctx context.Context, p Principal, key string, r CreateR
 			return nil, err
 		}
 		if r.ReserveFor != nil {
-			if err := s.reserveMinimum(tx, o); err != nil {
+			if err := s.reserveMinimum(tx, marginFloor, o); err != nil {
 				return nil, err
 			}
 		}
 		if err := s.emitScoped(ctx, tx, p, "storage.object.created", o.ID, o.Revision, "success", o.Protection.Scope); err != nil {
 			return nil, err
 		}
-		return s.status(tx, o)
+		return s.status(tx, o, marginFloor)
 	}, &out)
 	return out, err
 }
@@ -620,7 +666,7 @@ func (s *Service) objectGuard(ctx context.Context, tx Transaction, p Principal, 
 	}
 	return o, s.authorize(ctx, p, action, id, o.Protection)
 }
-func (s *Service) statusFromLoaded(o Object, replicas []Replica, lookup func(string) (Instance, error), now time.Time, candidates func() ([]Instance, error)) (Status, error) {
+func (s *Service) statusFromLoaded(o Object, replicas []Replica, lookup func(string) (Instance, error), now time.Time, candidates func() ([]Instance, error), marginFloor int64) (Status, error) {
 	count := 0
 	verifiedFallback := false
 	seen := newIndependentSet()
@@ -661,7 +707,7 @@ func (s *Service) statusFromLoaded(o Object, replicas []Replica, lookup func(str
 			return Status{}, err
 		}
 		for _, i := range items {
-			if !i.IsFallback() && i.CanWrite(o.Protection, o.storedBytes(), now) {
+			if !i.IsFallback() && applySafetyMarginFloor(i, marginFloor).CanWrite(o.Protection, o.storedBytes(), now) {
 				single = false
 				break
 			}
@@ -681,19 +727,19 @@ func (s *Service) statusFromLoaded(o Object, replicas []Replica, lookup func(str
 	}
 	return Status{ID: o.ID, Size: o.Size, SHA256: o.SHA256, Protection: o.Protection, Policy: o.Policy, Revision: o.Revision, State: state, Published: o.Published, Healthy: count, Desired: o.Policy.Target, VerifiedCOSOnly: single}, nil
 }
-func (s *Service) status(tx Transaction, o Object) (Status, error) {
+func (s *Service) status(tx Transaction, o Object, marginFloor int64) (Status, error) {
 	replicas, err := tx.Replicas(o.ID)
 	if err != nil {
 		return Status{}, err
 	}
-	return s.statusFromLoaded(o, replicas, tx.Instance, s.now(), func() ([]Instance, error) { return tx.Instances(100, "") })
+	return s.statusFromLoaded(o, replicas, tx.Instance, s.now(), func() ([]Instance, error) { return tx.Instances(100, "") }, marginFloor)
 }
-func (s *Service) statusSnapshot(tx Transaction, o Object) (Status, error) {
+func (s *Service) statusSnapshot(tx Transaction, o Object, marginFloor int64) (Status, error) {
 	replicas, err := tx.Replicas(o.ID)
 	if err != nil {
 		return Status{}, err
 	}
-	return s.statusFromLoaded(o, replicas, tx.InstanceSnapshot, s.now(), func() ([]Instance, error) { return tx.Instances(100, "") })
+	return s.statusFromLoaded(o, replicas, tx.InstanceSnapshot, s.now(), func() ([]Instance, error) { return tx.Instances(100, "") }, marginFloor)
 }
 func (s *Service) Status(ctx context.Context, p Principal, id string) (Status, error) {
 	return s.statusWithAction(ctx, p, id, "storage.objects.read")
@@ -705,8 +751,12 @@ func (s *Service) statusWithAction(ctx context.Context, p Principal, id, action 
 	if !validID(id) {
 		return Status{}, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var out Status
-	err := s.readTx(ctx, func(tx Transaction) error {
+	err = s.readTx(ctx, func(tx Transaction) error {
 		o, err := tx.ObjectSnapshot(id)
 		if err != nil {
 			return err
@@ -714,7 +764,7 @@ func (s *Service) statusWithAction(ctx context.Context, p Principal, id, action 
 		if err := s.authorize(ctx, p, action, id, o.Protection); err != nil {
 			return err
 		}
-		out, err = s.statusSnapshot(tx, o)
+		out, err = s.statusSnapshot(tx, o, marginFloor)
 		return err
 	})
 	return out, err
@@ -728,11 +778,15 @@ func (s *Service) Reference(ctx context.Context, p Principal, id, key string, re
 	if !validID(ref.Module) || !validID(ref.ID) {
 		return out, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
 	action := "storage.references.release"
 	if attach {
 		action = "storage.references.attach"
 	}
-	err := s.mutation(ctx, p, action, id, key, ref, func(tx Transaction) error {
+	err = s.mutation(ctx, p, action, id, key, ref, func(tx Transaction) error {
 		var err error
 		o, err = s.objectGuard(ctx, tx, p, action, id)
 		if err != nil {
@@ -754,7 +808,7 @@ func (s *Service) Reference(ctx context.Context, p Principal, id, key string, re
 				break
 			}
 		}
-		status, err := s.status(tx, o)
+		status, err := s.status(tx, o, marginFloor)
 		if err != nil {
 			return nil, err
 		}
@@ -778,7 +832,7 @@ func (s *Service) Reference(ctx context.Context, p Principal, id, key string, re
 		if err := s.emitScoped(ctx, tx, p, action, o.ID, o.Revision, "success", o.Protection.Scope); err != nil {
 			return nil, err
 		}
-		return s.status(tx, o)
+		return s.status(tx, o, marginFloor)
 	}, &out)
 	return out, err
 }
@@ -792,7 +846,11 @@ func (s *Service) Delete(ctx context.Context, p Principal, id, key string, revis
 func (s *Service) deleteObject(ctx context.Context, p Principal, id, key string, revision int64, ownedContent bool) (Status, error) {
 	var out Status
 	var o Object
-	err := s.mutation(ctx, p, "storage.objects.delete", id, key, revision, func(tx Transaction) error {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = s.mutation(ctx, p, "storage.objects.delete", id, key, revision, func(tx Transaction) error {
 		var err error
 		o, err = s.objectGuard(ctx, tx, p, "storage.objects.delete", id)
 		return err
@@ -804,7 +862,7 @@ func (s *Service) deleteObject(ctx context.Context, p Principal, id, key string,
 			return nil, ErrConflict
 		}
 		if o.State == "deleted" || o.State == "deleting" {
-			return s.status(tx, o)
+			return s.status(tx, o, marginFloor)
 		}
 		o.State = "deleting"
 		o.Revision++
@@ -838,7 +896,7 @@ func (s *Service) deleteObject(ctx context.Context, p Principal, id, key string,
 		if err := s.emitScoped(ctx, tx, p, "storage.object.deleting", o.ID, o.Revision, "success", o.Protection.Scope); err != nil {
 			return nil, err
 		}
-		return s.status(tx, o)
+		return s.status(tx, o, marginFloor)
 	}, &out)
 	return out, err
 }
@@ -851,7 +909,11 @@ func (s *Service) ChangeProtection(ctx context.Context, p Principal, id, key str
 	if !protection.Valid() {
 		return out, ErrInput
 	}
-	err := s.mutation(ctx, p, "storage.protection.change", id, key, struct {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
+	err = s.mutation(ctx, p, "storage.protection.change", id, key, struct {
 		Revision   int64
 		Protection Protection
 	}{revision, protection}, func(tx Transaction) error {
@@ -925,7 +987,7 @@ func (s *Service) ChangeProtection(ctx context.Context, p Principal, id, key str
 		if err := s.emitScoped(ctx, tx, p, "storage.protection.changed", o.ID, o.Revision, "success", o.Protection.Scope); err != nil {
 			return nil, err
 		}
-		return s.status(tx, o)
+		return s.status(tx, o, marginFloor)
 	}, &out)
 	return out, err
 }

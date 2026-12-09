@@ -96,11 +96,11 @@ func (s *Service) contentGroup(tx Transaction, p Principal, r CreateRequest) (Co
 	g.ObjectID = requestHash([]string{"client-object", p.Issuer, p.Subject, "content:" + g.ID})
 	return g, tx.SaveContentGroup(g)
 }
-func (s *Service) contentView(tx Transaction, h ContentHandle, g ContentGroup) (Status, error) {
-	return s.contentViewWith(tx, h, g, tx.Object, s.status)
+func (s *Service) contentView(tx Transaction, h ContentHandle, g ContentGroup, marginFloor int64) (Status, error) {
+	return s.contentViewWith(tx, h, g, tx.Object, func(tx Transaction, o Object) (Status, error) { return s.status(tx, o, marginFloor) })
 }
-func (s *Service) contentViewSnapshot(tx Transaction, h ContentHandle, g ContentGroup) (Status, error) {
-	return s.contentViewWith(tx, h, g, tx.ObjectSnapshot, s.statusSnapshot)
+func (s *Service) contentViewSnapshot(tx Transaction, h ContentHandle, g ContentGroup, marginFloor int64) (Status, error) {
+	return s.contentViewWith(tx, h, g, tx.ObjectSnapshot, func(tx Transaction, o Object) (Status, error) { return s.statusSnapshot(tx, o, marginFloor) })
 }
 func (s *Service) contentViewWith(tx Transaction, h ContentHandle, g ContentGroup, readObj func(string) (Object, error), statusFn func(Transaction, Object) (Status, error)) (Status, error) {
 	out := Status{ID: h.ID, Size: g.Size, SHA256: g.SHA256, Protection: g.Protection, Policy: g.Policy, Revision: h.Revision, State: "pending", Published: h.Published, Desired: g.Policy.Target}
@@ -167,8 +167,12 @@ func (s *Service) contentStatusAction(ctx context.Context, p Principal, id, acti
 	if !validID(id) {
 		return Status{}, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var out Status
-	err := s.readTx(ctx, func(tx Transaction) error {
+	err = s.readTx(ctx, func(tx Transaction) error {
 		h, e := tx.ContentHandle(id)
 		if e != nil {
 			return e
@@ -183,7 +187,7 @@ func (s *Service) contentStatusAction(ctx context.Context, p Principal, id, acti
 		if e = s.authorize(ctx, p, action, id, g.Protection); e != nil {
 			return e
 		}
-		out, e = s.contentViewSnapshot(tx, h, g)
+		out, e = s.contentViewSnapshot(tx, h, g, marginFloor)
 		return e
 	})
 	return out, err
@@ -193,14 +197,25 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 		(r.ReserveFor.Class == "restricted") != (r.Protection.Class == "restricted")) {
 		return Status{}, ErrInput
 	}
+	rawReq := r
 	if r.Policy == (Policy{}) {
-		r.Policy = DefaultPolicy()
+		pDefault, err := s.defaultPolicy(ctx)
+		if err != nil {
+			return Status{}, err
+		}
+		r.Policy = pDefault
+	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
 	}
 	if r.Size < 1 || r.Size > s.cfg.MaxObjectSize || !digest.MatchString(r.SHA256) || !r.Protection.Valid() || !r.Policy.Valid() || (r.ClientKey != "" && !validID(r.ClientKey)) || (r.ReuseFrom != "" && !validID(r.ReuseFrom)) || r.ContentGroup != "" {
 		return Status{}, ErrInput
 	}
+	createDigest := createRequestHash(rawReq)
+	legacyDigest := legacyCreateDigest(rawReq)
 	var out Status
-	err := s.mutation(ctx, p, "storage.contents.create", "", key, r, func(tx Transaction) error {
+	err = s.mutationWithDigest(ctx, p, "storage.contents.create", "", key, createDigest, legacyDigest, func(tx Transaction) error {
 		if e := tx.Lock("content-ledger"); e != nil {
 			return e
 		}
@@ -211,14 +226,14 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 			id = ContentHandleID(p, r.ClientKey)
 		}
 		if h, e := tx.ContentHandle(id); e == nil {
-			if h.Owner != p || h.CreationHash != requestHash(r) {
-				return nil, ErrConflict
-			}
 			g, e := tx.ContentGroup(h.GroupID)
 			if e != nil {
 				return nil, e
 			}
-			return s.contentView(tx, h, g)
+			if h.Owner != p || !matchesCreateDigest(h.CreationHash, rawReq) {
+				return nil, ErrConflict
+			}
+			return s.contentView(tx, h, g, marginFloor)
 		} else if !errors.Is(e, ErrNotFound) {
 			return nil, e
 		}
@@ -231,7 +246,7 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 		if e != nil {
 			return nil, e
 		}
-		h := ContentHandle{CreatedAt: s.now(), ID: id, GroupID: g.ID, Owner: p, CreationHash: requestHash(r), Revision: 1, State: "active", References: []Reference{}}
+		h := ContentHandle{CreatedAt: s.now(), ID: id, GroupID: g.ID, Owner: p, CreationHash: createDigest, Revision: 1, State: "active", References: []Reference{}}
 		var sourceID, sourceGroup string
 		if r.ReuseFrom != "" {
 			sourceID, sourceGroup, e = s.contentSourceLocation(ctx, tx, p, r.ReuseFrom)
@@ -295,14 +310,14 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 				}
 				objects = append(objects, o)
 			}
-			if e := s.reserveMinimum(tx, objects...); e != nil {
+			if e := s.reserveMinimum(tx, marginFloor, objects...); e != nil {
 				return nil, e
 			}
 		}
 		if sourceID != "" {
 			// Reservation locks candidate instances in order. Check source health
 			// afterwards so individual healthy replicas cannot invert that order.
-			if e := s.checkContentSource(tx, source); e != nil {
+			if e := s.checkContentSource(tx, source, marginFloor); e != nil {
 				return nil, e
 			}
 		}
@@ -312,7 +327,7 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 		if e = s.emitScoped(ctx, tx, p, "storage.content.created", h.ID, h.Revision, "success", g.Protection.Scope); e != nil {
 			return nil, e
 		}
-		return s.contentView(tx, h, g)
+		return s.contentView(tx, h, g, marginFloor)
 	}, &out)
 	if err != nil {
 		return out, err
@@ -322,7 +337,7 @@ func (s *Service) createContent(ctx context.Context, p Principal, key string, r 
 	}
 	return s.contentStatusAction(ctx, p, out.ID, "storage.objects.create")
 }
-func (s *Service) contentSource(ctx context.Context, tx Transaction, p Principal, id string) (Object, string, error) {
+func (s *Service) contentSource(ctx context.Context, tx Transaction, p Principal, id string, marginFloor int64) (Object, string, error) {
 	objectID, group, err := s.contentSourceLocation(ctx, tx, p, id)
 	if err != nil {
 		return Object{}, "", err
@@ -331,7 +346,7 @@ func (s *Service) contentSource(ctx context.Context, tx Transaction, p Principal
 	if err != nil {
 		return o, group, err
 	}
-	return o, group, s.checkContentSource(tx, o)
+	return o, group, s.checkContentSource(tx, o, marginFloor)
 }
 
 // The caller holds the content ledger lock, so a handle cannot change groups
@@ -367,8 +382,8 @@ func (s *Service) readContentSource(ctx context.Context, tx Transaction, p Princ
 	return o, err
 }
 
-func (s *Service) checkContentSource(tx Transaction, o Object) error {
-	st, err := s.status(tx, o)
+func (s *Service) checkContentSource(tx Transaction, o Object, marginFloor int64) error {
+	st, err := s.status(tx, o, marginFloor)
 	if err != nil {
 		return err
 	}
@@ -379,13 +394,17 @@ func (s *Service) checkContentSource(tx Transaction, o Object) error {
 }
 
 func (s *Service) ensureContentObject(ctx context.Context, actor Principal, g ContentGroup) (Status, error) {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var out Status
-	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		obj, err := s.contentObject(ctx, tx, actor, g)
 		if err != nil {
 			return err
 		}
-		out, err = s.status(tx, obj)
+		out, err = s.status(tx, obj, marginFloor)
 		return err
 	})
 	return out, err
@@ -442,6 +461,10 @@ func (s *Service) writeContentObject(ctx context.Context, g ContentGroup, f *sta
 		return ErrUnavailable
 	}
 	var job Job
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return err
+	}
 	already := false
 	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		if checkAuth != nil {
@@ -459,7 +482,7 @@ func (s *Service) writeContentObject(ctx context.Context, g ContentGroup, f *sta
 		if o.State == "deleting" || o.State == "deleted" {
 			return ErrStale
 		}
-		chosen, exists, err := s.firstIngestReplica(tx, o)
+		chosen, exists, err := s.firstIngestReplica(tx, marginFloor, o)
 		already = exists
 		replica := chosen
 		if err != nil || already {
@@ -576,6 +599,10 @@ func (s *Service) contentReference(ctx context.Context, p Principal, id, key str
 	if !validID(ref.Module) || !validID(ref.ID) {
 		return Status{}, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	action := "storage.references.release"
 	if attach {
 		action = "storage.references.attach"
@@ -583,7 +610,7 @@ func (s *Service) contentReference(ctx context.Context, p Principal, id, key str
 	var h ContentHandle
 	var g ContentGroup
 	var out Status
-	err := s.mutation(ctx, p, action, id, key, ref, func(tx Transaction) error {
+	err = s.mutation(ctx, p, action, id, key, ref, func(tx Transaction) error {
 		var e error
 		h, g, e = s.contentGuard(ctx, tx, p, action, id)
 		if e != nil {
@@ -594,7 +621,7 @@ func (s *Service) contentReference(ctx context.Context, p Principal, id, key str
 		if h.State != "active" || h.PendingGroup != "" {
 			return nil, ErrConflict
 		}
-		st, e := s.contentView(tx, h, g)
+		st, e := s.contentView(tx, h, g, marginFloor)
 		if e != nil {
 			return nil, e
 		}
@@ -633,7 +660,7 @@ func (s *Service) contentReference(ctx context.Context, p Principal, id, key str
 		if e = s.emitScoped(ctx, tx, p, action, h.ID, h.Revision, "success", g.Protection.Scope); e != nil {
 			return nil, e
 		}
-		return s.contentView(tx, h, g)
+		return s.contentView(tx, h, g, marginFloor)
 	}, &out)
 	return out, err
 }
@@ -656,16 +683,20 @@ func (s *Service) releaseContentGroup(tx Transaction, id string) error {
 	return nil
 }
 func (s *Service) deleteContent(ctx context.Context, p Principal, id, key string, revision int64) (Status, error) {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var h ContentHandle
 	var g ContentGroup
 	var out Status
-	err := s.mutation(ctx, p, "storage.objects.delete", id, key, revision, func(tx Transaction) error {
+	err = s.mutation(ctx, p, "storage.objects.delete", id, key, revision, func(tx Transaction) error {
 		var e error
 		h, g, e = s.contentGuard(ctx, tx, p, "storage.objects.delete", id)
 		return e
 	}, func(tx Transaction) (any, error) {
 		if h.State != "active" {
-			return s.contentView(tx, h, g)
+			return s.contentView(tx, h, g, marginFloor)
 		}
 		if h.Revision != revision || len(h.References) > 0 {
 			return nil, ErrConflict
@@ -683,7 +714,7 @@ func (s *Service) deleteContent(ctx context.Context, p Principal, id, key string
 		if e := s.emitScoped(ctx, tx, p, "storage.content.released", h.ID, h.Revision, "success", g.Protection.Scope); e != nil {
 			return nil, e
 		}
-		return s.contentView(tx, h, g)
+		return s.contentView(tx, h, g, marginFloor)
 	}, &out)
 	if err == nil {
 		for _, groupID := range []string{h.GroupID, h.SourceGroup, h.PendingGroup, h.PreparedGroup} {
@@ -701,6 +732,10 @@ func (s *Service) deleteContent(ctx context.Context, p Principal, id, key string
 	return s.contentStatusAction(ctx, p, id, "storage.objects.delete")
 }
 func (s *Service) openContentDownload(ctx context.Context, p Principal, id string, review bool, serve func(VerifiedContent) error) error {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return err
+	}
 	action := "storage.objects.download"
 	if review {
 		action = "storage.objects.review"
@@ -725,7 +760,7 @@ func (s *Service) openContentDownload(ctx context.Context, p Principal, id strin
 					return pe
 				}
 			}
-			st, e := s.contentView(tx, h, g)
+			st, e := s.contentView(tx, h, g, marginFloor)
 			if e != nil {
 				return e
 			}

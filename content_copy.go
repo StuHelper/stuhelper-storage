@@ -6,11 +6,15 @@ func (s *Service) changeContentProtection(ctx context.Context, p Principal, id, 
 	if !protection.Valid() {
 		return Status{}, ErrInput
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return Status{}, err
+	}
 	var h ContentHandle
 	var g ContentGroup
 	var out Status
 	cancelledGroup := ""
-	err := s.mutation(ctx, p, "storage.protection.change", id, key, struct {
+	err = s.mutation(ctx, p, "storage.protection.change", id, key, struct {
 		Revision   int64
 		Protection Protection
 	}{revision, protection}, func(tx Transaction) error {
@@ -43,7 +47,7 @@ func (s *Service) changeContentProtection(ctx context.Context, p Principal, id, 
 					return nil, e
 				}
 			}
-			return s.contentView(tx, h, g)
+			return s.contentView(tx, h, g, marginFloor)
 		}
 		target, e := s.contentGroup(tx, p, CreateRequest{ClientKey: id, Size: g.Size, SHA256: g.SHA256, Protection: protection, Policy: g.Policy})
 		if e != nil {
@@ -63,7 +67,7 @@ func (s *Service) changeContentProtection(ctx context.Context, p Principal, id, 
 		if e = s.emitScoped(ctx, tx, p, "storage.content.protection.requested", id, h.Revision, "success", g.Protection.Scope); e != nil {
 			return nil, e
 		}
-		return s.contentView(tx, h, g)
+		return s.contentView(tx, h, g, marginFloor)
 	}, &out)
 	if err != nil {
 		return out, err
@@ -87,11 +91,15 @@ func (s *Service) changeContentProtection(ctx context.Context, p Principal, id, 
 // timeout, response loss or restart; the immutable destination is reconciled
 // before any new provider write. Restrictive changes block the handle immediately.
 func (s *Service) resumeContentCopy(ctx context.Context, p Principal, id, pendingGroup string, revision int64) error {
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return err
+	}
 	var h ContentHandle
 	var source Object
 	var target ContentGroup
 	var previous ContentGroup
-	err := s.repo.Transaction(ctx, func(tx Transaction) error {
+	err = s.repo.Transaction(ctx, func(tx Transaction) error {
 		if !validID(id) {
 			return ErrInput
 		}
@@ -133,7 +141,7 @@ func (s *Service) resumeContentCopy(ctx context.Context, p Principal, id, pendin
 			if e = s.authorize(ctx, p, "storage.objects.create", id, previous.Protection); e != nil {
 				return e
 			}
-			source, _, e = s.contentSource(ctx, tx, p, h.SourceID)
+			source, _, e = s.contentSource(ctx, tx, p, h.SourceID, marginFloor)
 			if e != nil {
 				return e
 			}
@@ -146,7 +154,7 @@ func (s *Service) resumeContentCopy(ctx context.Context, p Principal, id, pendin
 		if target.State != "active" || source.Size != target.Size || source.SHA256 != target.SHA256 {
 			return ErrConflict
 		}
-		st, e := s.status(tx, source)
+		st, e := s.status(tx, source, marginFloor)
 		if e != nil {
 			return e
 		}
@@ -186,7 +194,7 @@ func (s *Service) resumeContentCopy(ctx context.Context, p Principal, id, pendin
 			if e := s.authorize(ctx, p, "storage.objects.create", id, previous.Protection); e != nil {
 				return e
 			}
-			_, _, e := s.contentSource(ctx, tx, p, h.SourceID)
+			_, _, e := s.contentSource(ctx, tx, p, h.SourceID, marginFloor)
 			return e
 		}
 		if e = s.writeContentObject(ctx, target, f, checkAuth); e != nil {
@@ -227,7 +235,7 @@ func (s *Service) resumeContentCopy(ctx context.Context, p Principal, id, pendin
 			if e = s.authorize(ctx, p, "storage.objects.create", id, g.Protection); e != nil {
 				return e
 			}
-			if _, _, e = s.contentSource(ctx, tx, p, current.SourceID); e != nil {
+			if _, _, e = s.contentSource(ctx, tx, p, current.SourceID, marginFloor); e != nil {
 				return e
 			}
 		}

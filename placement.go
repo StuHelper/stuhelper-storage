@@ -76,7 +76,7 @@ func reserveReplica(tx Transaction, o Object, i *Instance, id, state string) (Re
 
 // plan locks the bounded candidate set in a stable order before reserving any
 // bytes. Every process shares the same PostgreSQL ledger and uniqueness checks.
-func (s *Service) plan(tx Transaction, o Object, maximum int) ([]Replica, error) {
+func (s *Service) plan(tx Transaction, marginFloor int64, o Object, maximum int) ([]Replica, error) {
 	if o.State == "deleting" || o.State == "deleted" {
 		return nil, ErrConflict
 	}
@@ -113,7 +113,7 @@ func (s *Service) plan(tx Transaction, o Object, maximum int) ([]Replica, error)
 		if count >= o.Policy.Target || len(out) >= maximum {
 			break
 		}
-		if seen.seen(i) || !i.CanWrite(o.Protection, o.storedBytes(), s.now()) {
+		if seen.seen(i) || !applySafetyMarginFloor(i, marginFloor).CanWrite(o.Protection, o.storedBytes(), s.now()) {
 			continue
 		}
 		previous := byInstance[i.ID]
@@ -146,12 +146,16 @@ func (s *Service) Reconcile(ctx context.Context, p Principal, limit int, after s
 	if err := s.authorize(ctx, p, "storage.maintenance", "", Protection{}); err != nil {
 		return result, err
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return result, err
+	}
 	var cleanupErr error
 	if after == "" {
 		cleanupErr = s.cleanupContents(ctx, p, limit)
 	}
 	var objects []Object
-	err := s.readTx(ctx, func(tx Transaction) error { var err error; objects, err = tx.ActiveObjects(limit, after); return err })
+	err = s.readTx(ctx, func(tx Transaction) error { var err error; objects, err = tx.ActiveObjects(limit, after); return err })
 	if err != nil {
 		return result, err
 	}
@@ -224,7 +228,7 @@ func (s *Service) Reconcile(ctx context.Context, p Principal, limit int, after s
 					drainingHealthy = drainingHealthy || r.State == "healthy" || r.State == "checking"
 				}
 			}
-			snapStatus, err := s.statusFromLoaded(o, replicas, func(id string) (Instance, error) { return snapByID[id], nil }, now, func() ([]Instance, error) { return candidates, nil })
+			snapStatus, err := s.statusFromLoaded(o, replicas, func(id string) (Instance, error) { return snapByID[id], nil }, now, func() ([]Instance, error) { return candidates, nil }, marginFloor)
 			if err != nil {
 				return err
 			}
@@ -350,7 +354,7 @@ func (s *Service) Reconcile(ctx context.Context, p Principal, limit int, after s
 			if needsPlan {
 				// Reserve only when at least one validated source is still available.
 				// Ingest jobs without a source are reconciled, never fabricated from metadata.
-				status, err := s.status(tx, o)
+				status, err := s.status(tx, o, marginFloor)
 				if err != nil {
 					return err
 				}
@@ -364,7 +368,7 @@ func (s *Service) Reconcile(ctx context.Context, p Principal, limit int, after s
 				if err != nil {
 					return err
 				}
-				planned, err := s.plan(tx, o, min(o.Policy.Target, s.cfg.MaxOutstandingJobs-queued))
+				planned, err := s.plan(tx, marginFloor, o, min(o.Policy.Target, s.cfg.MaxOutstandingJobs-queued))
 				if err != nil {
 					return err
 				}
@@ -405,7 +409,7 @@ func (s *Service) Reconcile(ctx context.Context, p Principal, limit int, after s
 			if closingReplica {
 				// Evaluate publication with the departing replicas removed. This
 				// also checks independent domains and the verified COS exception.
-				after, err := s.statusFromLoaded(o, remainingReplicas, tx.Instance, now, func() ([]Instance, error) { return tx.Instances(100, "") })
+				after, err := s.statusFromLoaded(o, remainingReplicas, tx.Instance, now, func() ([]Instance, error) { return tx.Instances(100, "") }, marginFloor)
 				if err != nil {
 					return err
 				}

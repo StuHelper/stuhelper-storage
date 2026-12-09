@@ -102,8 +102,8 @@ func instanceHealth(i Instance, now time.Time) InstanceHealth {
 	return out
 }
 
-func (s *Service) evaluateObjectHealth(o Object, copies []Replica, instances []Instance, lookup func(string) (Instance, error), now time.Time) (ObjectHealth, error) {
-	st, err := s.statusFromLoaded(o, copies, lookup, now, func() ([]Instance, error) { return instances, nil })
+func (s *Service) evaluateObjectHealth(o Object, copies []Replica, instances []Instance, lookup func(string) (Instance, error), now time.Time, marginFloor int64) (ObjectHealth, error) {
+	st, err := s.statusFromLoaded(o, copies, lookup, now, func() ([]Instance, error) { return instances, nil }, marginFloor)
 	if err != nil {
 		return ObjectHealth{}, err
 	}
@@ -175,13 +175,18 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 	if err := s.authorize(ctx, p, "storage.operations.read", "", Protection{}); err != nil {
 		return out, err
 	}
+	marginFloor, err := s.instanceSafetyMarginFloor(ctx)
+	if err != nil {
+		return out, err
+	}
 	includeHints := s.accountHints != nil && s.authorize(ctx, p, "storage.custody.operations.read", "", Protection{}) == nil
-	err := s.readTx(ctx, func(tx Transaction) error {
+	err = s.readTx(ctx, func(tx Transaction) error {
 		now := s.now()
 		instances, err := tx.Instances(100, "")
 		if err != nil {
 			return err
 		}
+		instances = applySafetyMarginFloorSlice(instances, marginFloor)
 		restrictedOpen, err := s.restrictedIntakeOpen(tx, false)
 		if err != nil {
 			return err
@@ -203,6 +208,7 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 			}
 			inst, e := tx.InstanceSnapshot(id)
 			if e == nil {
+				inst = applySafetyMarginFloor(inst, marginFloor)
 				byID[id] = inst
 			}
 			return inst, e
@@ -229,7 +235,7 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 				return err
 			}
 			for _, o := range batch {
-				h, err := s.evaluateObjectHealth(o, replicasMap[o.ID], instances, lookup, now)
+				h, err := s.evaluateObjectHealth(o, replicasMap[o.ID], instances, lookup, now, marginFloor)
 				if err != nil {
 					return err
 				}
@@ -273,7 +279,7 @@ func (s *Service) QueryOperations(ctx context.Context, p Principal, q Operations
 				return err
 			}
 			for _, o := range objects {
-				h, err := s.evaluateObjectHealth(o, replicasMap[o.ID], instances, lookup, now)
+				h, err := s.evaluateObjectHealth(o, replicasMap[o.ID], instances, lookup, now, marginFloor)
 				if err != nil {
 					return err
 				}

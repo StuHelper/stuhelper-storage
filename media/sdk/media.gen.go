@@ -5786,21 +5786,27 @@ func (r GetReferenceResponse) ContentType() string {
 // DownloadReferenceResponse200Headers the declared response headers of an HTTP 200 response for DownloadReference
 type DownloadReferenceResponse200Headers struct {
 	AcceptRanges       *string
+	CacheControl       *string
 	ContentDisposition *string
 	ETag               *string
+	Vary               *string
 }
 
 // DownloadReferenceResponse206Headers the declared response headers of an HTTP 206 response for DownloadReference
 type DownloadReferenceResponse206Headers struct {
 	AcceptRanges *string
+	CacheControl *string
 	ContentRange *string
 	ETag         *string
+	Vary         *string
 }
 
 // DownloadReferenceResponse304Headers the declared response headers of an HTTP 304 response for DownloadReference
 type DownloadReferenceResponse304Headers struct {
 	AcceptRanges *string
+	CacheControl *string
 	ETag         *string
+	Vary         *string
 }
 
 // DownloadReferenceResponse416Headers the declared response headers of an HTTP 416 response for DownloadReference
@@ -5944,14 +5950,18 @@ func (r DownloadReferenceResponse) ContentType() string {
 // HeadReferenceResponse200Headers the declared response headers of an HTTP 200 response for HeadReference
 type HeadReferenceResponse200Headers struct {
 	AcceptRanges       *string
+	CacheControl       *string
 	ContentDisposition *string
 	ETag               *string
+	Vary               *string
 }
 
 // HeadReferenceResponse304Headers the declared response headers of an HTTP 304 response for HeadReference
 type HeadReferenceResponse304Headers struct {
 	AcceptRanges *string
+	CacheControl *string
 	ETag         *string
+	Vary         *string
 }
 
 // HeadReferenceResponse429Headers the declared response headers of an HTTP 429 response for HeadReference
@@ -9765,6 +9775,13 @@ func ParseDownloadReferenceResponse(rsp *http.Response) (*DownloadReferenceRespo
 			}
 			headers.AcceptRanges = &value
 		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("Content-Disposition"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Disposition", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
@@ -9779,6 +9796,13 @@ func ParseDownloadReferenceResponse(rsp *http.Response) (*DownloadReferenceRespo
 			}
 			headers.ETag = &value
 		}
+		if values := rsp.Header.Values("Vary"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Vary", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Vary = &value
+		}
 		response.Headers200 = &headers
 	case rsp.StatusCode == 206:
 		var headers DownloadReferenceResponse206Headers
@@ -9788,6 +9812,13 @@ func ParseDownloadReferenceResponse(rsp *http.Response) (*DownloadReferenceRespo
 				return nil, err
 			}
 			headers.AcceptRanges = &value
+		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
 		}
 		if values := rsp.Header.Values("Content-Range"); len(values) > 0 {
 			var value string
@@ -9803,6 +9834,13 @@ func ParseDownloadReferenceResponse(rsp *http.Response) (*DownloadReferenceRespo
 			}
 			headers.ETag = &value
 		}
+		if values := rsp.Header.Values("Vary"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Vary", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Vary = &value
+		}
 		response.Headers206 = &headers
 	case rsp.StatusCode == 304:
 		var headers DownloadReferenceResponse304Headers
@@ -9813,12 +9851,26 @@ func ParseDownloadReferenceResponse(rsp *http.Response) (*DownloadReferenceRespo
 			}
 			headers.AcceptRanges = &value
 		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("ETag"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			}
 			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Vary"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Vary", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Vary = &value
 		}
 		response.Headers304 = &headers
 	case rsp.StatusCode == 416:
@@ -9879,6 +9931,13 @@ func ParseHeadReferenceResponse(rsp *http.Response) (*HeadReferenceResponse, err
 			}
 			headers.AcceptRanges = &value
 		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("Content-Disposition"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Disposition", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
@@ -9893,6 +9952,13 @@ func ParseHeadReferenceResponse(rsp *http.Response) (*HeadReferenceResponse, err
 			}
 			headers.ETag = &value
 		}
+		if values := rsp.Header.Values("Vary"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Vary", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Vary = &value
+		}
 		response.Headers200 = &headers
 	case rsp.StatusCode == 304:
 		var headers HeadReferenceResponse304Headers
@@ -9903,12 +9969,26 @@ func ParseHeadReferenceResponse(rsp *http.Response) (*HeadReferenceResponse, err
 			}
 			headers.AcceptRanges = &value
 		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
 		if values := rsp.Header.Values("ETag"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			}
 			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Vary"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Vary", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Vary = &value
 		}
 		response.Headers304 = &headers
 	case rsp.StatusCode == 429:
