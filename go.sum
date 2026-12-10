@@ -1,6 +1,6 @@
 github.com/RaveNoX/go-jsoncommentstrip v1.0.0/go.mod h1:78ihd09MekBnJnxpICcwzCMzGrKSKYe4AqU6PDYYpjk=
-github.com/StuHelper/stuhelper-platform v0.1.1-0.20261209225747-aa379b7fbb20 h1:OJ95qntnf+QLvwgfTVOhpH3f8zgLiys7xx19kPTlilo=
-github.com/StuHelper/stuhelper-platform v0.1.1-0.20261209225747-aa379b7fbb20/go.mod h1:/TDhWMM+rwD1Rmup5LsyXXTJStqCttmtKFuCnPxBPpQ=
+github.com/StuHelper/stuhelper-platform v0.1.1-0.20261210193619-cd015a072069 h1:EDEkb23k8HzojjZR+JrSumq6EJqMGWN8EDHmqHsvTxQ=
+github.com/StuHelper/stuhelper-platform v0.1.1-0.20261210193619-cd015a072069/go.mod h1:/TDhWMM+rwD1Rmup5LsyXXTJStqCttmtKFuCnPxBPpQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0 h1:axGnT1gRIfimI7gJifB699GoE/oq+F2MU7Dml6nw9rQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP2+08jFMw88y4klk=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
