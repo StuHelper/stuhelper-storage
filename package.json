@@ -13,7 +13,7 @@
   "devDependencies": {
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
-    "@stuhelper/engineering-tools": "git+https://github.com/StuHelper/stuhelper-tooling.git#9c87dfa94f67455f8c14904f86b9688e2b2e043b",
+    "@stuhelper/engineering-tools": "git+https://github.com/StuHelper/stuhelper-tooling.git#179785805eeb9d63b93eee1a2e1de1016a674958",
     "lefthook": "2.2.4",
     "yaml": "2.9.1"
   },

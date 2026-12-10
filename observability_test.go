@@ -210,7 +210,7 @@ func TestObservabilitySanitizedDiagnosticsRuntimeMetricsAndOutboxNotify(t *testi
 		t.Fatal(err)
 	}
 	defer listenConn.Close(context.Background())
-	if _, err := listenConn.Exec(h.ctx, `LISTEN storage_outbox`); err != nil {
+	if _, err := listenConn.Exec(h.ctx, `LISTEN stuhelper_outbox`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,13 +259,11 @@ func TestObservabilitySanitizedDiagnosticsRuntimeMetricsAndOutboxNotify(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // Enrollment and contribution activation both notify the instance stream.
-		notifyCtx1, cancel1 := context.WithTimeout(h.ctx, 2*time.Second)
-		n1, err := listenConn.WaitForNotification(notifyCtx1)
-		cancel1()
-		if err != nil || n1.Channel != "storage_outbox" || n1.Payload != "instance/"+inst.ID {
-			t.Fatalf("unexpected instance notification: %+v %v", n1, err)
-		}
+	notifyCtx1, cancel1 := context.WithTimeout(h.ctx, 2*time.Second)
+	n1, err := listenConn.WaitForNotification(notifyCtx1)
+	cancel1()
+	if err != nil || n1.Channel != "stuhelper_outbox" || n1.Payload != "storage" {
+		t.Fatalf("unexpected instance notification: %+v %v", n1, err)
 	}
 
 	data := bytes.Repeat([]byte("z"), 48<<10) // >32 KiB burst so pacer waits at least once
@@ -281,7 +279,7 @@ func TestObservabilitySanitizedDiagnosticsRuntimeMetricsAndOutboxNotify(t *testi
 	notifyCtx2, cancel2 := context.WithTimeout(h.ctx, 2*time.Second)
 	n2, err := listenConn.WaitForNotification(notifyCtx2)
 	cancel2()
-	if err != nil || n2.Payload != "object/"+created.ID {
+	if err != nil || n2.Channel != "stuhelper_outbox" || n2.Payload != "storage" {
 		t.Fatalf("unexpected object notification: %+v %v", n2, err)
 	}
 

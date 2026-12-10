@@ -1704,15 +1704,6 @@ func (q *Queries) NextEventStreamRevision(ctx context.Context, subject string) (
 	return revision, err
 }
 
-const notifyOutbox = `-- name: NotifyOutbox :exec
-SELECT pg_notify('storage_outbox', $1::text)
-`
-
-func (q *Queries) NotifyOutbox(ctx context.Context, dollar_1 string) error {
-	_, err := q.db.Exec(ctx, notifyOutbox, dollar_1)
-	return err
-}
-
 const projectFallbackAlert = `-- name: ProjectFallbackAlert :execrows
 UPDATE storage.instances
 SET data = jsonb_set(jsonb_set(data, '{alert_percent}', to_jsonb($3::integer)), '{revision}', to_jsonb($2::bigint))

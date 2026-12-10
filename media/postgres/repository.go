@@ -668,9 +668,6 @@ func (t *transaction) Event(e media.Event) error {
 	}); err != nil {
 		return safe(err)
 	}
-	if err := t.q.NotifyOutbox(t.ctx, media.OutboxChannel); err != nil {
-		return safe(err)
-	}
 	return t.Audit(e)
 }
 
@@ -707,22 +704,20 @@ func (r *Repository) Claim(ctx context.Context, worker string, now time.Time, le
 	return out, e
 }
 
-func (r *Repository) PendingEvents(ctx context.Context, n int) ([]media.Event, error) {
-	return r.PendingOutbox(ctx, n, nil)
+// OutboxQueue returns the shared platform outbox queue for the media schema.
+func (r *Repository) OutboxQueue() (*outbox.Queue, error) {
+	return outbox.New("media")
 }
 
-func (r *Repository) PendingOutbox(ctx context.Context, n int, excluded []string) ([]media.Event, error) {
-	if n < 1 || n > 100 || len(excluded) > 1000 {
+func (r *Repository) PendingEvents(ctx context.Context, n int) ([]media.Event, error) {
+	if n < 1 || n > 100 {
 		return nil, media.ErrInput
-	}
-	if excluded == nil {
-		excluded = []string{}
 	}
 	var out []media.Event
 	e := r.Transaction(ctx, func(tx media.Transaction) error {
 		rawRows, err := tx.(*transaction).q.ListPendingOutboxEvents(ctx, db.ListPendingOutboxEventsParams{
 			Limit:   int32(n),
-			Column2: excluded,
+			Column2: []string{},
 		})
 		if err != nil {
 			return safe(err)
