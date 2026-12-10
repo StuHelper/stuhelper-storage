@@ -621,7 +621,12 @@ func (t *transaction) Event(v storage.Event) error {
 	}); err != nil {
 		return t.safe("save", err)
 	}
-	return t.safe("outbox_notify", t.q.NotifyOutbox(t.ctx, v.Subject))
+	return nil
+}
+
+// OutboxQueue returns the shared platform outbox queue for the storage schema.
+func (r *Repository) OutboxQueue() (*outbox.Queue, error) {
+	return outbox.New("storage")
 }
 
 func (r *Repository) Claim(ctx context.Context, owner string, now time.Time, lease time.Duration) (storage.Job, error) {

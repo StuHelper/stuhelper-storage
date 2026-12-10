@@ -1,9 +1,6 @@
 -- name: AcquireAdvisoryLock :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0));
 
--- name: NotifyOutbox :exec
-SELECT pg_notify('storage_outbox', $1::text);
-
 -- name: GetJobSnapshot :one
 SELECT data FROM storage.jobs WHERE id = $1;
 

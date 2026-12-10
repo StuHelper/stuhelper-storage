@@ -557,15 +557,6 @@ func (q *Queries) MarkVersionCleanupStarted(ctx context.Context, id string) (int
 	return result.RowsAffected(), nil
 }
 
-const notifyOutbox = `-- name: NotifyOutbox :exec
-SELECT pg_notify($1::text, '')
-`
-
-func (q *Queries) NotifyOutbox(ctx context.Context, dollar_1 string) error {
-	_, err := q.db.Exec(ctx, notifyOutbox, dollar_1)
-	return err
-}
-
 const pruneDeliveredOutbox = `-- name: PruneDeliveredOutbox :one
 SELECT media.prune_delivered_outbox($1::timestamptz, $2::integer)::bigint
 `

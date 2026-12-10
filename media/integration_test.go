@@ -935,13 +935,11 @@ func TestReferenceEventContextAndExcludedSubjects(t *testing.T) {
 	must(t, e)
 	other, e := s.CreateUpload(ctx, user, "other", request([]byte("other")))
 	must(t, e)
-	rows, e := h.repo.PendingOutbox(ctx, 1, []string{v.ID})
+	rows, e := h.repo.PendingEvents(ctx, 10)
 	must(t, e)
-	if len(rows) != 1 || rows[0].Subject != other.ID {
+	if len(rows) < 3 || rows[len(rows)-1].Subject != other.ID {
 		t.Fatal(rows)
 	}
-	rows, e = h.repo.PendingEvents(ctx, 10)
-	must(t, e)
 	ev := rows[1]
 	if ev.Data.ReferenceID != r.ID || ev.Data.FileID != v.FileID || ev.Data.ResourceID != "lecture" || ev.Data.Module != "fixture" || ev.SchoolID != p.SchoolID || ev.TraceParent != trace {
 		t.Fatal(ev)
@@ -952,7 +950,7 @@ func TestOutboxMigrationAndCommitNotification(t *testing.T) {
 	listener, e := h.db.Conn(h.ctx)
 	must(t, e)
 	defer listener.Close()
-	_, e = listener.ExecContext(h.ctx, "LISTEN media_outbox")
+	_, e = listener.ExecContext(h.ctx, "LISTEN stuhelper_outbox")
 	must(t, e)
 	emit := func(id string, rev int64, abort bool) error {
 		return h.repo.Transaction(h.ctx, func(tx media.Transaction) error {
@@ -973,7 +971,7 @@ func TestOutboxMigrationAndCommitNotification(t *testing.T) {
 		defer cancel()
 		return listener.Raw(func(raw any) error {
 			n, e := raw.(*stdlib.Conn).Conn().WaitForNotification(ctx)
-			if e == nil && (n.Channel != media.OutboxChannel || n.Payload != "") {
+			if e == nil && (n.Channel != "stuhelper_outbox" || n.Payload != "media") {
 				t.Fatal(n)
 			}
 			return e
