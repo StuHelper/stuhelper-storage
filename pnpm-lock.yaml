@@ -13,7 +13,7 @@ importers:
   .:
     devDependencies:
       '@stuhelper/engineering-tools':
-        specifier: github:StuHelper/stuhelper-tooling#0647278b104ba0c3a53e0795d78625d7a73248ab
+        specifier: git+https://github.com/StuHelper/stuhelper-tooling.git#0647278b104ba0c3a53e0795d78625d7a73248ab
         version: https://codeload.github.com/StuHelper/stuhelper-tooling/tar.gz/0647278b104ba0c3a53e0795d78625d7a73248ab
       lefthook:
         specifier: 2.2.4
