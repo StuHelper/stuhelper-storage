@@ -4,31 +4,69 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	media "github.com/StuHelper/stuhelper-storage/media"
-	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	"github.com/StuHelper/stuhelper-platform/outbox"
+	media "github.com/StuHelper/stuhelper-storage/media"
+	"github.com/StuHelper/stuhelper-storage/media/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed schema.sql
-var Schema string
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
 
-type Repository struct{ DB *sql.DB }
+// Migrate applies the embedded goose migrations for the media schema.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "media",
+		FS:     migrationsFS,
+		Dir:    "migrations",
+	})
+}
+
+type Repository struct{ Pool *pgxpool.Pool }
+
+// Migrate applies the embedded goose migrations for the media schema using r.Pool.
+func (r *Repository) Migrate(ctx context.Context) error {
+	return Migrate(ctx, r.Pool)
+}
+
+var mediaOutbox = mustOutbox("media")
+
+func mustOutbox(schema string) *outbox.Queue {
+	q, err := outbox.New(schema)
+	if err != nil {
+		panic(err)
+	}
+	return q
+}
+
+// Outbox returns the shared platform outbox queue bound to the media schema.
+func (r *Repository) Outbox() *outbox.Queue {
+	return mediaOutbox
+}
+
 type transaction struct {
-	tx  *sql.Tx
+	tx  pgx.Tx
+	q   *db.Queries
 	ctx context.Context
 }
+
 type fileRecord struct {
 	Retired bool `json:"retired,omitempty"`
 	media.File
 	Owner       media.Principal `json:"owner"`
 	NextVersion int             `json:"next_version"`
 }
+
 type versionRecord struct {
 	Prepared    bool   `json:"prepared,omitempty"`
 	Shared      bool   `json:"shared,omitempty"`
@@ -63,6 +101,7 @@ func record(v media.Version) versionRecord {
 		ChunkIngestPending: v.ChunkIngestPending, Profile: v.Profile, References: v.References,
 	}
 }
+
 func (r versionRecord) value() media.Version {
 	v := r.Version
 	v.Prepared = r.Prepared
@@ -87,11 +126,16 @@ func (r versionRecord) value() media.Version {
 	v.References = r.References
 	return v
 }
+
+func ts(v time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: v.UTC(), Valid: true}
+}
+
 func safe(e error) error {
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) {
 		return media.ErrNotFound
 	}
 	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
@@ -103,66 +147,63 @@ func safe(e error) error {
 	}
 	return media.ErrUnavailable
 }
-func (r *Repository) Transaction(ctx context.Context, run func(media.Transaction) error) error {
-	tx, e := r.DB.BeginTx(ctx, nil)
-	if e != nil {
-		return safe(e)
-	}
-	defer tx.Rollback()
-	if e = run(&transaction{tx, ctx}); e != nil {
-		return e
-	}
-	return safe(tx.Commit())
-}
-func (t *transaction) Lock(key string) error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "media:"+key)
-	return safe(e)
-}
-func read[T any](t *transaction, q string, args ...any) (T, error) {
+
+func decodeOne[T any](raw []byte) (T, error) {
 	var v T
-	var b []byte
-	e := t.tx.QueryRowContext(t.ctx, q, args...).Scan(&b)
-	if e != nil {
-		return v, safe(e)
-	}
-	if json.Unmarshal(b, &v) != nil {
+	if json.Unmarshal(raw, &v) != nil {
 		return v, media.ErrUnavailable
 	}
 	return v, nil
 }
-func list[T any](t *transaction, q string, args ...any) ([]T, error) {
-	rows, e := t.tx.QueryContext(t.ctx, q, args...)
-	if e != nil {
-		return nil, safe(e)
-	}
-	defer rows.Close()
-	out := []T{}
-	for rows.Next() {
-		var b []byte
-		var v T
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &v) != nil {
-			return nil, media.ErrUnavailable
+
+func decodeMany[T any](rows [][]byte) ([]T, error) {
+	out := make([]T, 0, len(rows))
+	for _, raw := range rows {
+		item, err := decodeOne[T](raw)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, v)
+		out = append(out, item)
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
-func (t *transaction) save(q string, v any, args ...any) error {
-	b, e := json.Marshal(v)
+
+func marshalJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, media.ErrInput
+	}
+	return b, nil
+}
+
+func (r *Repository) Transaction(ctx context.Context, run func(media.Transaction) error) error {
+	tx, e := r.Pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
-		return media.ErrInput
+		return safe(e)
 	}
-	args = append(args, string(b))
-	_, e = t.tx.ExecContext(t.ctx, q, args...)
-	return safe(e)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if e = run(&transaction{tx: tx, q: db.New(tx), ctx: ctx}); e != nil {
+		return e
+	}
+	return safe(tx.Commit(ctx))
 }
+
+func (t *transaction) Lock(key string) error {
+	return safe(t.q.AcquireAdvisoryLock(t.ctx, "media:"+key))
+}
+
 func owner(p media.Principal) string {
 	b, _ := json.Marshal(p)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }
+
 func (t *transaction) File(id string) (media.File, error) {
-	r, e := read[fileRecord](t, `SELECT data FROM media.files WHERE id=$1`, id)
+	raw, e := t.q.GetFile(t.ctx, id)
+	if e != nil {
+		return media.File{}, safe(e)
+	}
+	r, e := decodeOne[fileRecord](raw)
 	return r.value(), e
 }
 
@@ -179,20 +220,31 @@ func (r fileRecord) value() media.File {
 	f.NextVersion = r.NextVersion
 	return f
 }
+
 func (t *transaction) ReadVersion(id string, byUpload bool) (media.File, media.Version, error) {
-	const base = `SELECT jsonb_build_object('file',f.data,'version',v.data) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE `
-	key := "v.id=$1"
+	var raw []byte
+	var e error
 	if byUpload {
-		key = "v.upload_id=$1"
+		raw, e = t.q.ReadVersionByUploadID(t.ctx, id)
+	} else {
+		raw, e = t.q.ReadVersionByID(t.ctx, id)
 	}
-	r, e := read[snapshotRow](t, base+key, id)
+	if e != nil {
+		return media.File{}, media.Version{}, safe(e)
+	}
+	r, e := decodeOne[snapshotRow](raw)
 	return r.File.value(), r.Version.value(), e
 }
+
 func (t *transaction) ReadFile(id string) (media.FileView, error) {
-	r, e := read[struct {
+	raw, e := t.q.ReadFileWithVersions(t.ctx, id)
+	if e != nil {
+		return media.FileView{}, safe(e)
+	}
+	r, e := decodeOne[struct {
 		File     fileRecord
 		Versions []versionRecord
-	}](t, `SELECT jsonb_build_object('file',f.data,'versions',(SELECT jsonb_agg(v.data ORDER BY number) FROM media.versions v WHERE v.file_id=f.id)) FROM media.files f WHERE f.id=$1`, id)
+	}](raw)
 	if e != nil {
 		return media.FileView{}, e
 	}
@@ -202,14 +254,23 @@ func (t *transaction) ReadFile(id string) (media.FileView, error) {
 	}
 	return out, nil
 }
+
 func (t *transaction) ReadReferences(ids []string) (map[string]media.ReferenceSnapshot, error) {
-	rows, e := list[snapshotRow](t, `SELECT jsonb_build_object('reference',r.data,'version',v.data,'file',f.data) FROM media.references r JOIN media.versions v ON v.id=r.version_id JOIN media.files f ON f.id=v.file_id WHERE r.id=ANY($1::text[])`, ids)
+	rawRows, e := t.q.ReadReferencesByIDs(t.ctx, ids)
+	if e != nil {
+		return nil, safe(e)
+	}
+	rows, e := decodeMany[snapshotRow](rawRows)
+	if e != nil {
+		return nil, e
+	}
 	out := make(map[string]media.ReferenceSnapshot, len(rows))
 	for _, row := range rows {
 		out[row.Reference.ID] = media.ReferenceSnapshot{File: row.File.value(), Version: row.Version.value(), Reference: row.Reference}
 	}
-	return out, e
+	return out, nil
 }
+
 func (t *transaction) Files(p media.Principal, filter media.FileListFilter) ([]media.FileListing, error) {
 	type row struct {
 		fileRecord
@@ -225,8 +286,23 @@ func (t *transaction) Files(p media.Principal, filter media.FileListFilter) ([]m
 			return nil, err
 		}
 	}
-	rows, e := list[row](t, `SELECT f.data || jsonb_build_object('created_at',f.created_at,'protections',counts.protections,'version_count',counts.cnt,'latest_version',jsonb_build_object('id',latest_v.data->>'id','number',latest_v.number,'filename',latest_v.data->>'filename','content_type',latest_v.data->>'content_type','size',(latest_v.data->>'size')::bigint,'state',latest_v.state,'approved',(latest_v.data->>'approved')::boolean,'error_code',COALESCE(latest_v.data->>'error_code',''))) FROM media.files f JOIN LATERAL (SELECT number,state,data FROM media.versions WHERE file_id=f.id ORDER BY number DESC LIMIT 1) latest_v ON true JOIN LATERAL (SELECT count(*)::int AS cnt, jsonb_agg(DISTINCT CASE WHEN COALESCE((data->>'approved')::boolean,false) THEN data->'profile'->'published' ELSE data->'profile'->'quarantine' END) AS protections FROM media.versions WHERE file_id=f.id) counts ON true WHERE f.owner_key=$1 AND NOT (f.data @> '{"retired":true}') AND ($2::boolean OR (f.created_at,f.id)<($3::timestamptz,$4)) AND ($5='' OR f.data->>'purpose'=$5) AND ($6='' OR latest_v.state=$6) ORDER BY f.created_at DESC,f.id DESC LIMIT $7`, owner(p), noCursor, cursorTime, cursorID, filter.Purpose, filter.State, filter.Limit)
-	out := []media.FileListing{}
+	rawRows, e := t.q.ListFiles(t.ctx, db.ListFilesParams{
+		OwnerKey: owner(p),
+		Column2:  noCursor,
+		Column3:  ts(cursorTime),
+		Column4:  cursorID,
+		Column5:  filter.Purpose,
+		Column6:  filter.State,
+		Limit:    int32(filter.Limit),
+	})
+	if e != nil {
+		return nil, safe(e)
+	}
+	rows, e := decodeMany[row](rawRows)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]media.FileListing, 0, len(rows))
 	for _, r := range rows {
 		f := r.File
 		f.Owner = r.Owner
@@ -237,8 +313,9 @@ func (t *transaction) Files(p media.Principal, filter media.FileListFilter) ([]m
 		}
 		out = append(out, media.FileListing{File: f, Protection: first, Protections: r.Protections})
 	}
-	return out, e
+	return out, nil
 }
+
 func (t *transaction) ProfileAvatarReviewCandidates(protection media.Protection, cursor string, limit int) ([]media.ProfileAvatarReviewCandidate, error) {
 	var cursorTime time.Time
 	var cursorID string
@@ -253,18 +330,17 @@ func (t *transaction) ProfileAvatarReviewCandidates(protection media.Protection,
 	if err != nil {
 		return nil, media.ErrInput
 	}
-	const query = `SELECT jsonb_build_object('file',f.data || jsonb_build_object('created_at',f.created_at),'version',v.data)
-FROM media.files f JOIN media.versions v ON f.id=v.file_id
-WHERE f.data->>'purpose'='profile_avatar'
- AND NOT(f.data @> '{"retired":true}' OR f.data @> '{"disabled":true}' OR f.data @> '{"deleting":true}')
- AND v.state='awaiting_approval'
- AND v.data->>'avatar_screening_outcome' IN ('pass','refer')
- AND v.data->'profile'->'quarantine'=$1::jsonb
- AND COALESCE(v.data->>'object_id','')<>''
- AND ($2::boolean OR (f.created_at,v.id)>($3::timestamptz,$4))
-ORDER BY f.created_at,v.id
-LIMIT $5`
-	rows, err := list[snapshotRow](t, query, string(scope), cursor == "", cursorTime, cursorID, limit)
+	rawRows, err := t.q.ListProfileAvatarReviewCandidates(t.ctx, db.ListProfileAvatarReviewCandidatesParams{
+		Column1: scope,
+		Column2: cursor == "",
+		Column3: ts(cursorTime),
+		Column4: cursorID,
+		Limit:   int32(limit),
+	})
+	if err != nil {
+		return nil, safe(err)
+	}
+	rows, err := decodeMany[snapshotRow](rawRows)
 	if err != nil {
 		return nil, err
 	}
@@ -280,194 +356,344 @@ func (t *transaction) SaveFile(v media.File) error {
 	clean.CreatedAt = clean.CreatedAt.UTC().Truncate(time.Microsecond)
 	clean.VersionCount = 0
 	clean.LatestVersion = nil
-	return t.save(`INSERT INTO media.files(id,owner_key,created_at,data) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, fileRecord{clean.Retired, clean, clean.Owner, clean.NextVersion}, clean.ID, owner(clean.Owner), clean.CreatedAt)
+	b, err := marshalJSON(fileRecord{clean.Retired, clean, clean.Owner, clean.NextVersion})
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveFile(t.ctx, db.SaveFileParams{
+		ID:        clean.ID,
+		OwnerKey:  owner(clean.Owner),
+		CreatedAt: ts(clean.CreatedAt),
+		Data:      b,
+	}))
 }
+
 func (t *transaction) Version(id string) (media.Version, error) {
-	v, e := read[versionRecord](t, `SELECT data FROM media.versions WHERE id=$1`, id)
+	raw, e := t.q.GetVersion(t.ctx, id)
+	if e != nil {
+		return media.Version{}, safe(e)
+	}
+	v, e := decodeOne[versionRecord](raw)
 	return v.value(), e
 }
+
 func (t *transaction) Upload(id string) (media.Version, error) {
-	v, e := read[versionRecord](t, `SELECT data FROM media.versions WHERE upload_id=$1`, id)
+	raw, e := t.q.GetVersionByUploadID(t.ctx, id)
+	if e != nil {
+		return media.Version{}, safe(e)
+	}
+	v, e := decodeOne[versionRecord](raw)
 	return v.value(), e
 }
+
 func (t *transaction) Reference(id string) (media.Version, media.Reference, error) {
-	ref, e := read[media.Reference](t, `SELECT data FROM media.references WHERE id=$1`, id)
+	raw, e := t.q.GetReference(t.ctx, id)
+	if e != nil {
+		return media.Version{}, media.Reference{}, safe(e)
+	}
+	ref, e := decodeOne[media.Reference](raw)
 	if e != nil {
 		return media.Version{}, ref, e
 	}
 	v, e := t.Version(ref.VersionID)
 	return v, ref, e
 }
+
 func (t *transaction) Versions(id string) ([]media.Version, error) {
-	vs, e := list[versionRecord](t, `SELECT data FROM media.versions WHERE file_id=$1 ORDER BY number LIMIT 101`, id)
-	out := []media.Version{}
+	rawRows, e := t.q.ListVersionsByFile(t.ctx, id)
+	if e != nil {
+		return nil, safe(e)
+	}
+	vs, e := decodeMany[versionRecord](rawRows)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]media.Version, 0, len(vs))
 	for _, v := range vs {
 		out = append(out, v.value())
 	}
-	return out, e
+	return out, nil
 }
+
 func (t *transaction) ScanVersions(n int, after string) ([]media.Version, error) {
-	vs, e := list[versionRecord](t, `SELECT data FROM media.versions WHERE id>$1 ORDER BY id LIMIT $2`, after, n)
-	out := []media.Version{}
+	rawRows, e := t.q.ScanVersions(t.ctx, db.ScanVersionsParams{ID: after, Limit: int32(n)})
+	if e != nil {
+		return nil, safe(e)
+	}
+	vs, e := decodeMany[versionRecord](rawRows)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]media.Version, 0, len(vs))
 	for _, v := range vs {
 		out = append(out, v.value())
 	}
-	return out, e
+	return out, nil
 }
+
 func (t *transaction) SaveVersion(v media.Version) error {
-	if e := t.save(`INSERT INTO media.versions(id,file_id,upload_id,number,state,data) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET state=excluded.state,data=excluded.data`, record(v), v.ID, v.FileID, v.UploadID, v.Number, v.State); e != nil {
-		return e
+	b, err := marshalJSON(record(v))
+	if err != nil {
+		return err
+	}
+	if e := t.q.SaveVersion(t.ctx, db.SaveVersionParams{
+		ID:       v.ID,
+		FileID:   v.FileID,
+		UploadID: v.UploadID,
+		Number:   int32(v.Number),
+		State:    v.State,
+		Data:     b,
+	}); e != nil {
+		return safe(e)
 	}
 	for _, r := range v.References {
-		if e := t.save(`INSERT INTO media.references(id,version_id,data) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, r, r.ID, r.VersionID); e != nil {
-			return e
+		rb, err := marshalJSON(r)
+		if err != nil {
+			return err
+		}
+		if e := t.q.SaveReference(t.ctx, db.SaveReferenceParams{
+			ID:        r.ID,
+			VersionID: r.VersionID,
+			Data:      rb,
+		}); e != nil {
+			return safe(e)
 		}
 	}
 	return nil
 }
+
 func (t *transaction) Counts(p media.Principal) (files, open int, err error) {
-	err = t.tx.QueryRowContext(t.ctx, `SELECT (SELECT count(*) FROM media.files WHERE owner_key=$1 AND NOT(data @> '{"retired":true}')),(SELECT count(*) FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE f.owner_key=$1 AND (v.state IN ('created','uploading') OR (v.state='verifying' AND COALESCE(v.data->>'avatar_screening_outcome','')<>'pending')))`, owner(p)).Scan(&files, &open)
-	return files, open, safe(err)
+	row, err := t.q.GetOwnerCounts(t.ctx, owner(p))
+	return int(row.FileCount), int(row.OpenCount), safe(err)
 }
+
 func (t *transaction) ReadPurposePolicy(purpose string) (media.PurposePolicy, error) {
-	return read[media.PurposePolicy](t, `SELECT data FROM media.upload_purpose_policy_revisions
-		WHERE purpose=$1 ORDER BY revision DESC LIMIT 1`, purpose)
+	raw, err := t.q.ReadPurposePolicy(t.ctx, purpose)
+	if err != nil {
+		return media.PurposePolicy{}, safe(err)
+	}
+	return decodeOne[media.PurposePolicy](raw)
 }
 
 func (t *transaction) SavePurposePolicy(purpose string, policy media.PurposePolicy) error {
-	return t.save(`INSERT INTO media.upload_purpose_policy_revisions(purpose,revision,data) VALUES($1,$2,$3)`, policy, purpose, policy.Revision)
+	b, err := marshalJSON(policy)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SavePurposePolicy(t.ctx, db.SavePurposePolicyParams{
+		Purpose:  purpose,
+		Revision: policy.Revision,
+		Data:     b,
+	}))
 }
 
 func (t *transaction) ReadLifecyclePolicy() (media.LifecyclePolicy, error) {
-	return read[media.LifecyclePolicy](t, `SELECT data FROM media.lifecycle_policy_revisions ORDER BY revision DESC LIMIT 1`)
+	raw, err := t.q.ReadLifecyclePolicy(t.ctx)
+	if err != nil {
+		return media.LifecyclePolicy{}, safe(err)
+	}
+	return decodeOne[media.LifecyclePolicy](raw)
 }
 
 func (t *transaction) SaveLifecyclePolicy(policy media.LifecyclePolicy) error {
-	return t.save(`INSERT INTO media.lifecycle_policy_revisions(revision,data) VALUES($1,$2)`, policy, policy.Revision)
+	b, err := marshalJSON(policy)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveLifecyclePolicy(t.ctx, db.SaveLifecyclePolicyParams{
+		Revision: policy.Revision,
+		Data:     b,
+	}))
 }
 
 func (t *transaction) ReadOperationalPolicy() (media.OperationalPolicy, error) {
-	return read[media.OperationalPolicy](t, `SELECT data FROM media.operational_policy_revisions ORDER BY revision DESC LIMIT 1`)
+	raw, err := t.q.ReadOperationalPolicy(t.ctx)
+	if err != nil {
+		return media.OperationalPolicy{}, safe(err)
+	}
+	return decodeOne[media.OperationalPolicy](raw)
 }
 
 func (t *transaction) SaveOperationalPolicy(policy media.OperationalPolicy) error {
-	return t.save(`INSERT INTO media.operational_policy_revisions(revision,data) VALUES($1,$2)`, policy, policy.Revision)
+	b, err := marshalJSON(policy)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveOperationalPolicy(t.ctx, db.SaveOperationalPolicyParams{
+		Revision: policy.Revision,
+		Data:     b,
+	}))
 }
 
 func (t *transaction) Replay(k string, now time.Time) (media.Replay, error) {
-	return read[media.Replay](t, `SELECT data FROM media.replays WHERE key=$1 AND expires_at>$2`, k, now)
+	raw, err := t.q.GetReplay(t.ctx, db.GetReplayParams{Key: k, ExpiresAt: ts(now)})
+	if err != nil {
+		return media.Replay{}, safe(err)
+	}
+	return decodeOne[media.Replay](raw)
 }
+
 func (t *transaction) SaveReplay(v media.Replay) error {
-	return t.save(`INSERT INTO media.replays(key,expires_at,data) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at,data=excluded.data`, v, v.Key, v.CreatedAt.Add(24*time.Hour))
+	b, err := marshalJSON(v)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveReplay(t.ctx, db.SaveReplayParams{
+		Key:       v.Key,
+		ExpiresAt: ts(v.CreatedAt.Add(24 * time.Hour)),
+		Data:      b,
+	}))
 }
+
 func (t *transaction) PruneReplays(now time.Time, limit int) error {
-	_, err := t.tx.ExecContext(t.ctx, `WITH expired AS (SELECT key FROM media.replays WHERE expires_at<=$1 ORDER BY expires_at,key LIMIT $2 FOR UPDATE SKIP LOCKED) DELETE FROM media.replays r USING expired e WHERE r.key=e.key`, now, limit)
+	_, err := t.q.PruneReplays(t.ctx, db.PruneReplaysParams{ExpiresAt: ts(now), Limit: int32(limit)})
 	return safe(err)
 }
+
 func (t *transaction) Job(id string) (media.Job, error) {
-	return read[media.Job](t, `SELECT data FROM media.jobs WHERE version_id=$1 FOR UPDATE`, id)
+	raw, err := t.q.GetJobForUpdate(t.ctx, id)
+	if err != nil {
+		return media.Job{}, safe(err)
+	}
+	return decodeOne[media.Job](raw)
 }
+
 func (t *transaction) SaveJob(j media.Job) error {
-	return t.save(`INSERT INTO media.jobs(version_id,state,available_at,lease_until,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(version_id) DO UPDATE SET state=excluded.state,available_at=excluded.available_at,lease_until=excluded.lease_until,data=excluded.data`, j, j.VersionID, j.State, j.AvailableAt, j.LeaseUntil)
+	b, err := marshalJSON(j)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveJob(t.ctx, db.SaveJobParams{
+		VersionID:   j.VersionID,
+		State:       j.State,
+		AvailableAt: ts(j.AvailableAt),
+		LeaseUntil:  ts(j.LeaseUntil),
+		Data:        b,
+	}))
 }
+
 func (t *transaction) JobTotals(now time.Time) (media.JobTotals, error) {
 	var out media.JobTotals
-	var oldest sql.NullTime
-	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FILTER (WHERE state='pending'),count(*) FILTER (WHERE state='running'),count(*) FILTER (WHERE state='blocked'),MIN(available_at) FILTER (WHERE state='pending') FROM media.jobs`).Scan(&out.Pending, &out.Running, &out.Blocked, &oldest)
+	row, err := t.q.GetJobTotals(t.ctx)
 	if err != nil {
 		return out, safe(err)
 	}
-	if oldest.Valid {
-		ts := oldest.Time.UTC()
-		out.OldestPendingAt = &ts
-		if now.After(ts) {
-			out.OldestPendingAgeSeconds = int64(now.Sub(ts) / time.Second)
+	out.Pending = row.PendingCount
+	out.Running = row.RunningCount
+	out.Blocked = row.BlockedCount
+	if row.OldestPendingAt.Valid {
+		stamp := row.OldestPendingAt.Time.UTC()
+		out.OldestPendingAt = &stamp
+		if now.After(stamp) {
+			out.OldestPendingAgeSeconds = int64(now.Sub(stamp) / time.Second)
 		}
 	}
 	return out, nil
 }
+
 func (t *transaction) FailedJobs(limit int, after string) ([]media.Job, error) {
-	return list[media.Job](t, `SELECT data FROM media.jobs WHERE (state='blocked' OR COALESCE((data->>'Attempts')::int,0)>0) AND version_id>$1 ORDER BY version_id LIMIT $2`, after, limit)
+	rawRows, err := t.q.ListFailedJobs(t.ctx, db.ListFailedJobsParams{VersionID: after, Limit: int32(limit)})
+	if err != nil {
+		return nil, safe(err)
+	}
+	return decodeMany[media.Job](rawRows)
 }
+
 func (t *transaction) OutboxStatus(now time.Time) (media.OutboxStatus, error) {
 	var out media.OutboxStatus
-	var oldest sql.NullTime
-	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*),MIN((data->>'time')::timestamptz) FROM media.outbox WHERE NOT delivered`).Scan(&out.Pending, &oldest)
+	row, err := t.q.GetOutboxStatus(t.ctx)
 	if err != nil {
 		return out, safe(err)
 	}
-	if oldest.Valid {
-		ts := oldest.Time.UTC()
-		out.OldestPendingAt = &ts
-		if now.After(ts) {
-			out.OldestPendingAgeSeconds = int64(now.Sub(ts) / time.Second)
+	out.Pending = row.PendingCount
+	if row.OldestPendingAt.Valid {
+		stamp := row.OldestPendingAt.Time.UTC()
+		out.OldestPendingAt = &stamp
+		if now.After(stamp) {
+			out.OldestPendingAgeSeconds = int64(now.Sub(stamp) / time.Second)
 		}
 	}
 	return out, nil
 }
+
 func (t *transaction) BeginVersionCleanup(id string) (bool, error) {
-	var already bool
-	if err := t.tx.QueryRowContext(t.ctx, "SELECT cleanup_started FROM media.versions WHERE id=$1 FOR UPDATE", id).Scan(&already); err != nil {
+	already, err := t.q.GetVersionCleanupStartedForUpdate(t.ctx, id)
+	if err != nil {
 		return false, safe(err)
 	}
 	if already {
 		return true, nil
 	}
-	res, err := t.tx.ExecContext(t.ctx, `UPDATE media.versions SET cleanup_started=true WHERE id=$1 AND NOT EXISTS(
- SELECT 1 FROM media.retention_holds WHERE kind='content' AND object_id=$1 AND until_at>statement_timestamp())`, id)
-	if err != nil {
-		return false, safe(err)
-	}
-	n, err := res.RowsAffected()
+	n, err := t.q.MarkVersionCleanupStarted(t.ctx, id)
 	return n == 1, safe(err)
 }
 
 func (t *transaction) PruneHistory(now, cutoff time.Time, limit int) (media.PruneResult, error) {
 	var out media.PruneResult
-	replaysRes, err := t.tx.ExecContext(t.ctx, `WITH doomed AS (
-		SELECT key FROM media.replays
-		WHERE expires_at <= $1
-		ORDER BY expires_at,key LIMIT $2 FOR UPDATE SKIP LOCKED
-	) DELETE FROM media.replays r USING doomed d WHERE r.key=d.key`, now, limit)
+	deletedReplays, err := t.q.PruneReplays(t.ctx, db.PruneReplaysParams{ExpiresAt: ts(now), Limit: int32(limit)})
 	if err != nil {
 		return out, safe(err)
 	}
-	out.DeletedReplays, _ = replaysRes.RowsAffected()
-	eventsRes, err := t.tx.ExecContext(t.ctx, `WITH doomed AS (SELECT id FROM media.outbox WHERE delivered AND delivered_at <= $1 ORDER BY delivered_at,id LIMIT $2) DELETE FROM media.outbox WHERE id IN (SELECT id FROM doomed)`, cutoff, limit)
+	out.DeletedReplays = deletedReplays
+	deletedEvents, err := t.q.PruneDeliveredOutbox(t.ctx, db.PruneDeliveredOutboxParams{
+		Column1: ts(cutoff),
+		Column2: int32(limit),
+	})
 	if err != nil {
 		return out, safe(err)
 	}
-	out.DeletedEvents, err = eventsRes.RowsAffected()
-	if err != nil {
-		return out, safe(err)
-	}
-	_, err = t.tx.ExecContext(t.ctx, "SELECT media.prune_terminal_metadata($1)", limit)
+	out.DeletedEvents = deletedEvents
+	err = t.q.CallPruneTerminalMetadata(t.ctx, int32(limit))
 	return out, safe(err)
 }
+
 func (t *transaction) Event(e media.Event) error {
 	e.SpecVersion = "1.0"
 	e.Source = "stuhelper://media"
 	e.DataContentType = "application/json"
 	e.Data.Revision = e.Revision
-	if err := t.save(`INSERT INTO media.outbox(id,data) VALUES($1,$2)`, e, e.ID); err != nil {
+	payload, err := marshalJSON(e)
+	if err != nil {
 		return err
 	}
-	if _, err := t.tx.ExecContext(t.ctx, `SELECT pg_notify($1,'')`, media.OutboxChannel); err != nil {
+	rev := e.Revision
+	if rev < 1 {
+		rev = 1
+	}
+	if _, err := mediaOutbox.Enqueue(t.ctx, t.tx, outbox.Event{
+		Topic:       e.Type,
+		AggregateID: e.Subject,
+		Revision:    rev,
+		Payload:     payload,
+	}); err != nil {
+		return safe(err)
+	}
+	if err := t.q.NotifyOutbox(t.ctx, media.OutboxChannel); err != nil {
 		return safe(err)
 	}
 	return t.Audit(e)
 }
+
 func (t *transaction) Audit(e media.Event) error {
-	return t.save(`INSERT INTO media.audit(id,data,occurred_at) VALUES($1,$2,($2::jsonb#>>'{event,time}')::timestamptz)`, struct {
+	b, err := marshalJSON(struct {
 		Event media.Event     `json:"event"`
 		Actor media.Principal `json:"actor"`
-	}{e, e.Actor}, e.ID)
+	}{e, e.Actor})
+	if err != nil {
+		return err
+	}
+	return safe(t.q.InsertAudit(t.ctx, db.InsertAuditParams{ID: e.ID, Column2: b}))
 }
+
 func (r *Repository) Claim(ctx context.Context, worker string, now time.Time, lease time.Duration) (media.Job, error) {
 	var out media.Job
 	e := r.Transaction(ctx, func(tx media.Transaction) error {
 		t := tx.(*transaction)
-		j, e := read[media.Job](t, `SELECT data FROM media.jobs WHERE (state='pending' AND available_at<=$1) OR (state='running' AND lease_until<=$1) ORDER BY available_at,version_id FOR UPDATE SKIP LOCKED LIMIT 1`, now)
+		raw, e := t.q.ClaimNextJob(t.ctx, ts(now))
+		if e != nil {
+			return safe(e)
+		}
+		j, e := decodeOne[media.Job](raw)
 		if e != nil {
 			return e
 		}
@@ -480,37 +706,52 @@ func (r *Repository) Claim(ctx context.Context, worker string, now time.Time, le
 	})
 	return out, e
 }
+
 func (r *Repository) PendingEvents(ctx context.Context, n int) ([]media.Event, error) {
 	return r.PendingOutbox(ctx, n, nil)
 }
+
 func (r *Repository) PendingOutbox(ctx context.Context, n int, excluded []string) ([]media.Event, error) {
 	if n < 1 || n > 100 || len(excluded) > 1000 {
 		return nil, media.ErrInput
 	}
+	if excluded == nil {
+		excluded = []string{}
+	}
 	var out []media.Event
 	e := r.Transaction(ctx, func(tx media.Transaction) error {
-		var e error
-		out, e = list[media.Event](tx.(*transaction), `SELECT data FROM media.outbox WHERE NOT delivered AND NOT ((data->>'subject')=ANY(coalesce($2::text[],ARRAY[]::text[]))) ORDER BY seq LIMIT $1`, n, excluded)
-		return e
+		rawRows, err := tx.(*transaction).q.ListPendingOutboxEvents(ctx, db.ListPendingOutboxEventsParams{
+			Limit:   int32(n),
+			Column2: excluded,
+		})
+		if err != nil {
+			return safe(err)
+		}
+		out, err = decodeMany[media.Event](rawRows)
+		return err
 	})
 	return out, e
 }
+
 func (r *Repository) AcknowledgeEvent(ctx context.Context, id string) error {
-	_, e := r.DB.ExecContext(ctx, `UPDATE media.outbox SET delivered=true,delivered_at=COALESCE(delivered_at,statement_timestamp()) WHERE id=$1`, id)
-	return safe(e)
+	return safe(db.New(r.Pool).AcknowledgeOutboxEvent(ctx, id))
 }
+
 func (r *Repository) CheckRuntime(ctx context.Context) error {
-	var super, createDB, createRole, ownerSchema, foreignAccess bool
-	e := r.DB.QueryRowContext(ctx, `SELECT rolsuper,rolcreatedb,rolcreaterole,(SELECT pg_has_role(current_user,nspowner,'MEMBER') OR has_schema_privilege(current_user,oid,'CREATE') FROM pg_namespace WHERE nspname='media'),EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('storage','media','contribution','public','information_schema') AND NOT starts_with(nspname,'pg_') AND has_schema_privilege(current_user,oid,'USAGE,CREATE')) FROM pg_roles WHERE rolname=current_user`).Scan(&super, &createDB, &createRole, &ownerSchema, &foreignAccess)
-	if e != nil || super || createDB || createRole || ownerSchema || foreignAccess {
+	q := db.New(r.Pool)
+	role, err := q.CheckRuntimeRoleAndSchema(ctx)
+	if err != nil || role.Rolsuper.Bool || role.Rolcreatedb.Bool || role.Rolcreaterole.Bool || role.OwnerSchema || role.ForeignAccess {
 		return media.ErrDenied
 	}
 	for _, table := range []string{"media.audit", "media.operational_policy_revisions", "media.lifecycle_policy_revisions", "media.upload_purpose_policy_revisions"} {
-		var read, append, change bool
-		e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege($1,'SELECT'),has_table_privilege($1,'INSERT'),has_table_privilege($1,'UPDATE,DELETE,TRUNCATE')`, table).Scan(&read, &append, &change)
-		if e != nil || !read || !append || change {
+		privs, err := q.CheckAppendOnlyTablePrivs(ctx, table)
+		if err != nil || !privs.CanRead || !privs.CanAppend || privs.CanChange {
 			return media.ErrDenied
 		}
+	}
+	outboxOK, err := q.CheckRuntimeOutboxPrivs(ctx)
+	if err != nil || !outboxOK {
+		return media.ErrDenied
 	}
 	return nil
 }
@@ -530,20 +771,27 @@ func (t *transaction) ReuseCandidates(p media.Principal, r media.UploadRequest) 
 }
 
 func (t *transaction) ReadReuseCandidates(p media.Principal, r media.UploadRequest) ([]media.ReuseCandidate, error) {
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT f.data, v.data FROM media.versions v JOIN media.files f ON f.id=v.file_id WHERE v.owner_key=$1 AND f.owner_key=$1 AND f.data->>'purpose'=$2 AND v.data->>'sha256'=$3 AND (v.data->>'size')::bigint=$4 AND v.data->>'content_type'=$5 AND v.state IN ('awaiting_approval','approved','ready') AND NOT (f.data->>'disabled')::boolean AND NOT (f.data->>'deleting')::boolean ORDER BY v.id LIMIT 10`, owner(p), r.Purpose, r.SHA256, r.Size, r.ContentType)
+	rows, err := t.q.ReadReuseCandidates(t.ctx, db.ReadReuseCandidatesParams{
+		OwnerKey: owner(p),
+		Column2:  r.Purpose,
+		Column3:  r.SHA256,
+		Column4:  r.Size,
+		Column5:  r.ContentType,
+	})
 	if err != nil {
 		return nil, safe(err)
 	}
-	defer rows.Close()
-	out := []media.ReuseCandidate{}
-	for rows.Next() {
-		var fb, vb []byte
-		var f fileRecord
-		var v versionRecord
-		if rows.Scan(&fb, &vb) != nil || json.Unmarshal(fb, &f) != nil || json.Unmarshal(vb, &v) != nil {
-			return nil, media.ErrUnavailable
+	out := make([]media.ReuseCandidate, 0, len(rows))
+	for _, row := range rows {
+		f, err := decodeOne[fileRecord](row.FileData)
+		if err != nil {
+			return nil, err
+		}
+		v, err := decodeOne[versionRecord](row.VersionData)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, media.ReuseCandidate{File: f.value(), Version: v.value()})
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }

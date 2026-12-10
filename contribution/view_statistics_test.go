@@ -120,10 +120,8 @@ func TestRevokeExcludesCleanRecordAndTracksUnconfirmedCleanup(t *testing.T) {
 		j.State = "complete"
 		return tx.SaveJob(j)
 	}))
-	for range 2 {
-		_, e = h.admin.Exec(cp.Schema)
-		must(t, e)
-	}
+	h.reapplyContributionMigration(t)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
 	// Simulate storage ledger completing repair/cleanup to zero; periodic read-only RunOne clears cleanup_unconfirmed.
 	snap, e := h.store.InspectContribution(h.ctx, system, "dirty", contribution.OwnerDomain(user))
 	must(t, e)

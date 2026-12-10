@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	media "github.com/StuHelper/stuhelper-storage/media"
-	mp "github.com/StuHelper/stuhelper-storage/media/postgres"
 	"io"
 	"strings"
 	"sync"
@@ -381,8 +380,7 @@ func TestListCursorUsesMigratedTimestamp(t *testing.T) {
 	h.newUpload(t, "two", []byte("two"))
 	_, err := h.admin.Exec(`ALTER TABLE media.files DROP COLUMN created_at; UPDATE media.files SET data=jsonb_set(data,'{created_at}','"2026-11-18T00:00:00.123456900Z"')`)
 	must(t, err)
-	_, err = h.admin.Exec(mp.Schema)
-	must(t, err)
+	h.reapplyMediaMigration(t)
 	first, err := h.s.ListFiles(h.ctx, user, 1, "")
 	must(t, err)
 	second, err := h.s.ListFiles(h.ctx, user, 1, first.NextCursor)

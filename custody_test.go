@@ -731,7 +731,7 @@ func TestCustodyUnregisteredDirectoryBlocksAnotherBindingAfterExpiry(t *testing.
 		t.Fatal(err)
 	}
 	var notices int
-	if err = h.db.QueryRow(`SELECT count(*) FROM storage.outbox WHERE data->>'type'='storage.custody.directory_review_required.v1' AND data->>'subject'=$1`, "custody/"+key).Scan(&notices); err != nil || notices != 1 {
+	if err = h.db.QueryRow(`SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'='storage.custody.directory_review_required.v1' AND payload->>'subject'=$1`, "custody/"+key).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("expected one operator review notification, got %d: %v", notices, err)
 	}
 	h.clock.Add(25 * time.Hour)

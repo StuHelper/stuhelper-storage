@@ -166,10 +166,8 @@ func TestLegacyAuditProjectionAndLargeActiveSnapshot(t *testing.T) {
 	must(t, err)
 	_, err = h.admin.Exec(`INSERT INTO contribution.audit(id,data) VALUES('legacy-envelope',jsonb_build_object('actor',jsonb_build_object('issuer','fixture','subject','worker'),'school','urn:fixture','event',jsonb_build_object('subject',$1::text,'type','legacy.action','time','2000-01-01T00:00:00Z')))`, v.ID)
 	must(t, err)
-	for range 2 {
-		_, err = h.admin.Exec(cp.Schema)
-		must(t, err)
-	}
+	h.reapplyContributionMigration(t)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
 	request := auditquery.Request{Scopes: []auditquery.Scope{{School: "*", Group: "*", Module: "storage-contribution"}}, Target: v.ID, Action: "legacy.action", Until: time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC), Limit: 10}
 	first, err := h.repo.ReadAudit(h.ctx, request)
 	must(t, err)

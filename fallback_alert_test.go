@@ -285,7 +285,7 @@ func fallbackAlertEffects(t *testing.T, h *harness, actor storage.Principal, wan
  AND data->'actor'->>'issuer'=$2 AND data->'actor'->>'subject'=$3
  AND data->'event'->>'subject'='instance/cos-fallback' AND data->'event'->>'time' IS NOT NULL AND reason=''`,
 			args: []any{fallbackAlertEvent, actor.Issuer, actor.Subject}},
-		{table: "outbox", query: `SELECT count(*) FROM storage.outbox WHERE data->>'type'=$1 AND data->>'subject'='instance/cos-fallback'`,
+		{table: "outbox_events", query: `SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'=$1 AND payload->>'subject'='instance/cos-fallback'`,
 			args: []any{fallbackAlertEvent}},
 	} {
 		var count int

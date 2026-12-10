@@ -270,10 +270,10 @@ func TestWorkerSchedulerBoundaryCasesAndRuntimePrivilegeChecks(t *testing.T) {
 		badRole := fmt.Sprintf("%s_bad_%s", currentDB, tc.suffix)
 		_, err := h2.admin.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; GRANT USAGE ON SCHEMA contribution TO %s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA contribution TO %s; REVOKE UPDATE,DELETE,TRUNCATE ON contribution.audit FROM %s; `+tc.grant, badRole, badRole, badRole, badRole, badRole))
 		must(t, err)
-		badDB := openTestDB(t, rawDSN, currentDB, badRole)
-		badRepo := &cp.Repository{DB: badDB}
+		badPool := openTestPool(t, rawDSN, currentDB, badRole)
+		badRepo := &cp.Repository{Pool: badPool}
 		err = badRepo.CheckRuntime(h2.ctx)
-		badDB.Close()
+		badPool.Close()
 		_, dropErr := h2.admin.Exec(fmt.Sprintf(`REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA contribution FROM %s; REVOKE ALL PRIVILEGES ON SCHEMA contribution, storage FROM %s; DROP ROLE %s`, badRole, badRole, badRole))
 		must(t, dropErr)
 		if !errors.Is(err, contribution.ErrDenied) {

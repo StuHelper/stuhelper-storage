@@ -198,8 +198,8 @@ func TestHTTPLifecyclePolicyUsesOwnRevisionAndAudits(t *testing.T) {
 	var audits, events int
 	must(t, h.db.QueryRow(`SELECT count(*) FROM media.audit WHERE data#>>'{event,type}'=$1 AND
 	 data#>>'{event,subject}'='lifecycle-policy' AND data#>>'{actor,subject}'=$2`, kind, user.Subject).Scan(&audits))
-	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox WHERE data->>'type'=$1 AND
-	 data#>>'{data,revision}'='2'`, kind).Scan(&events))
+	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox_events WHERE payload->>'type'=$1 AND
+	 payload#>>'{data,revision}'='2'`, kind).Scan(&events))
 	if audits != 1 || events != 1 {
 		t.Fatalf("expected one life policy audit and event, got %d and %d", audits, events)
 	}

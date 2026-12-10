@@ -3,54 +3,108 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	"github.com/StuHelper/stuhelper-platform/outbox"
 	storage "github.com/StuHelper/stuhelper-storage"
+	"github.com/StuHelper/stuhelper-storage/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed schema.sql
-var Schema string
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Migrate applies the embedded goose migrations for the storage schema.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "storage",
+		FS:     migrationsFS,
+		Dir:    "migrations",
+	})
+}
 
 type Repository struct {
-	DB       *sql.DB
+	Pool     *pgxpool.Pool
 	Observer storage.Observer
 }
+
+// Migrate applies the embedded goose migrations for the storage schema using r.Pool.
+func (r *Repository) Migrate(ctx context.Context) error {
+	return Migrate(ctx, r.Pool)
+}
+
+var storageOutbox = mustOutbox("storage")
+
+func mustOutbox(schema string) *outbox.Queue {
+	q, err := outbox.New(schema)
+	if err != nil {
+		panic(err)
+	}
+	return q
+}
+
+// Outbox returns the shared platform outbox queue bound to the storage schema.
+func (r *Repository) Outbox() *outbox.Queue {
+	return storageOutbox
+}
+
 type transaction struct {
-	tx  *sql.Tx
+	tx  pgx.Tx
+	q   *db.Queries
 	ctx context.Context
 	obs storage.Observer
 }
 
-func (t *transaction) JobSnapshot(id string) (storage.Job, error) {
-	return read[storage.Job](t, `SELECT data FROM storage.jobs WHERE id=$1`, id)
+func ts(v time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: v.UTC(), Valid: true}
 }
 
-func (t *transaction) InstanceReplicas(id string) (int64, error) {
-	var count int64
-	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FROM storage.replicas WHERE instance_id=$1 AND data->>'state'<>'deleted'`, id).Scan(&count)
-	return count, t.safe("instance_replicas", err)
+func optTS(v time.Time) pgtype.Timestamptz {
+	if v.IsZero() {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: v.UTC(), Valid: true}
 }
 
-func (t *transaction) HeldReservationBytes(id string) (int64, error) {
-	var n int64
-	err := t.tx.QueryRowContext(t.ctx, `SELECT COALESCE(sum((data->>'size')::bigint),0) FROM storage.replicas WHERE instance_id=$1 AND data->>'state'='held' AND (data->>'reserved')::boolean AND NOT (data->>'issued_write')::boolean`, id).Scan(&n)
-	return n, t.safe("held_capacity", err)
+func decodeJSON[T any](obs storage.Observer, op string, raw []byte) (T, error) {
+	var out T
+	if json.Unmarshal(raw, &out) != nil {
+		storage.EmitDiagnostic(obs, storage.Diagnostic{Component: "postgres", Operation: op, Category: "decode_failed"})
+		return out, storage.ErrUnavailable
+	}
+	return out, nil
 }
-func (t *transaction) ActiveWrites(replicaID string, now time.Time) (bool, error) {
-	var active bool
-	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM storage.jobs WHERE data->>'replica_id'=$1 AND data->>'kind' IN ('ingest','replicate') AND state='running' AND lease_until>$2)`, replicaID, now).Scan(&active)
-	return active, t.safe("active_writes", err)
+
+func decodeSlice[T any](obs storage.Observer, op string, rows [][]byte) ([]T, error) {
+	out := make([]T, 0, len(rows))
+	for _, raw := range rows {
+		item, err := decodeJSON[T](obs, op, raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func marshalJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, storage.ErrInput
+	}
+	return b, nil
 }
 
 func observeDB(obs storage.Observer, op string, err error) error {
-	if err == nil || errors.Is(err, sql.ErrNoRows) {
+	if err == nil || errors.Is(err, pgx.ErrNoRows) {
 		return safe(err)
 	}
 	category := "db_unavailable"
@@ -74,7 +128,7 @@ func safe(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return storage.ErrNotFound
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -95,76 +149,57 @@ func safe(err error) error {
 	}
 	return storage.ErrUnavailable
 }
+
 func (r *Repository) Transaction(ctx context.Context, f func(storage.Transaction) error) error {
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := r.Pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return r.safe("tx_begin", err)
 	}
-	defer tx.Rollback()
-	if err = f(&transaction{tx, ctx, r.Observer}); err != nil {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = f(&transaction{tx: tx, q: db.New(tx), ctx: ctx, obs: r.Observer}); err != nil {
 		return err
 	}
-	return r.safe("tx_commit", tx.Commit())
+	return r.safe("tx_commit", tx.Commit(ctx))
 }
+
 func (r *Repository) ReadTransaction(ctx context.Context, f func(storage.Transaction) error) error {
-	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := r.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return r.safe("read_begin", err)
 	}
-	defer tx.Rollback()
-	if err = f(&transaction{tx, ctx, r.Observer}); err != nil {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = f(&transaction{tx: tx, q: db.New(tx), ctx: ctx, obs: r.Observer}); err != nil {
 		return err
 	}
-	return r.safe("read_commit", tx.Commit())
-}
-func (t *transaction) Lock(key string) error {
-	_, err := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "stuhelper-storage:"+key)
-	return t.safe("advisory_lock", err)
-}
-func read[T any](t *transaction, query string, args ...any) (T, error) {
-	var out T
-	var b []byte
-	if err := t.tx.QueryRowContext(t.ctx, query, args...).Scan(&b); err != nil {
-		return out, t.safe("read", err)
-	}
-	if json.Unmarshal(b, &out) != nil {
-		storage.EmitDiagnostic(t.obs, storage.Diagnostic{Component: "postgres", Operation: "read_decode", Category: "decode_failed"})
-		return out, storage.ErrUnavailable
-	}
-	return out, nil
-}
-func list[T any](t *transaction, query string, args ...any) ([]T, error) {
-	rows, err := t.tx.QueryContext(t.ctx, query, args...)
-	if err != nil {
-		return nil, t.safe("list", err)
-	}
-	defer rows.Close()
-	out := make([]T, 0)
-	for rows.Next() {
-		var b []byte
-		var item T
-		if scanErr := rows.Scan(&b); scanErr != nil {
-			return nil, t.safe("list_scan", scanErr)
-		}
-		if json.Unmarshal(b, &item) != nil {
-			storage.EmitDiagnostic(t.obs, storage.Diagnostic{Component: "postgres", Operation: "list_decode", Category: "decode_failed"})
-			return nil, storage.ErrUnavailable
-		}
-		out = append(out, item)
-	}
-	return out, t.safe("list_rows", rows.Err())
-}
-func (t *transaction) save(query string, item any, args ...any) error {
-	b, err := json.Marshal(item)
-	if err != nil {
-		return storage.ErrInput
-	}
-	args = append(args, string(b))
-	_, err = t.tx.ExecContext(t.ctx, query, args...)
-	return t.safe("save", err)
+	return r.safe("read_commit", tx.Commit(ctx))
 }
 
-const readInstance = `CASE WHEN closure_draining THEN data || '{"closure_draining":true}'::jsonb ELSE data END`
+func (t *transaction) Lock(key string) error {
+	return t.safe("advisory_lock", t.q.AcquireAdvisoryLock(t.ctx, "stuhelper-storage:"+key))
+}
+
+func (t *transaction) JobSnapshot(id string) (storage.Job, error) {
+	raw, err := t.q.GetJobSnapshot(t.ctx, id)
+	if err != nil {
+		return storage.Job{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.Job](t.obs, "read_decode", raw)
+}
+
+func (t *transaction) InstanceReplicas(id string) (int64, error) {
+	count, err := t.q.CountInstanceReplicas(t.ctx, id)
+	return count, t.safe("instance_replicas", err)
+}
+
+func (t *transaction) HeldReservationBytes(id string) (int64, error) {
+	n, err := t.q.SumHeldReservationBytes(t.ctx, id)
+	return n, t.safe("held_capacity", err)
+}
+
+func (t *transaction) ActiveWrites(replicaID string, now time.Time) (bool, error) {
+	active, err := t.q.HasActiveWrites(t.ctx, db.HasActiveWritesParams{Column1: replicaID, LeaseUntil: ts(now)})
+	return active, t.safe("active_writes", err)
+}
 
 type instanceRecord struct {
 	Draining bool `json:"closure_draining,omitempty"`
@@ -178,61 +213,101 @@ func (r instanceRecord) instance() storage.Instance {
 	return r.Instance
 }
 
-func (t *transaction) instances(query string, args ...any) ([]storage.Instance, error) {
-	rows, err := list[instanceRecord](t, query, args...)
+func decodeInstances(obs storage.Observer, rows [][]byte) ([]storage.Instance, error) {
+	items, err := decodeSlice[instanceRecord](obs, "list_decode", rows)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]storage.Instance, 0, len(rows))
-	for _, row := range rows {
+	result := make([]storage.Instance, 0, len(items))
+	for _, row := range items {
 		result = append(result, row.instance())
 	}
 	return result, nil
 }
 
 func (t *transaction) Instance(id string) (storage.Instance, error) {
-	row, err := read[instanceRecord](t, `SELECT `+readInstance+` FROM storage.instances WHERE id=$1 FOR UPDATE`, id)
+	raw, err := t.q.GetInstanceForUpdate(t.ctx, id)
+	if err != nil {
+		return storage.Instance{}, t.safe("read", err)
+	}
+	row, err := decodeJSON[instanceRecord](t.obs, "read_decode", raw)
 	return row.instance(), err
 }
+
 func (t *transaction) InstanceSnapshot(id string) (storage.Instance, error) {
-	row, err := read[instanceRecord](t, `SELECT `+readInstance+` FROM storage.instances WHERE id=$1`, id)
+	raw, err := t.q.GetInstanceSnapshot(t.ctx, id)
+	if err != nil {
+		return storage.Instance{}, t.safe("read", err)
+	}
+	row, err := decodeJSON[instanceRecord](t.obs, "read_decode", raw)
 	return row.instance(), err
 }
+
 func (t *transaction) InstanceSnapshots(ids []string) ([]storage.Instance, error) {
-	return t.instances(`SELECT `+readInstance+` FROM storage.instances WHERE id = ANY($1)`, ids)
+	rows, err := t.q.ListInstanceSnapshots(t.ctx, ids)
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeInstances(t.obs, rows)
 }
+
 func (t *transaction) ContributionCandidates(owner string, now time.Time, limit int, after string) ([]storage.Instance, error) {
-	return t.instances(`SELECT i.data FROM storage.instances i WHERE NOT i.closure_draining AND i.id>$1 AND i.data->>'owner_domain'=$2 AND i.data->>'ownership'='contributor' AND i.data->>'state'='paused' AND (i.data->>'authorized')::boolean AND (i.data->>'expires_at')::timestamptz>$3 AND (i.data->'contribution_control' IS NULL OR i.data->'contribution_control'='null'::jsonb) AND (i.data->>'used')::bigint=0 AND (i.data->>'reserved')::bigint=0 AND NOT EXISTS(SELECT 1 FROM storage.replicas r WHERE r.instance_id=i.id AND r.data->>'state'<>'deleted') ORDER BY i.id LIMIT $4`, after, owner, now, limit)
+	rows, err := t.q.ListContributionCandidates(t.ctx, db.ListContributionCandidatesParams{
+		ID:      after,
+		Column2: owner,
+		Column3: ts(now),
+		Limit:   int32(limit),
+	})
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeInstances(t.obs, rows)
 }
+
 func (t *transaction) ContributionAdmissionPolicy() (storage.ContributionAdmissionPolicy, error) {
-	return read[storage.ContributionAdmissionPolicy](t, `SELECT data FROM storage.contribution_admission_policy WHERE singleton`)
+	raw, err := t.q.GetContributionAdmissionPolicy(t.ctx)
+	if err != nil {
+		return storage.ContributionAdmissionPolicy{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.ContributionAdmissionPolicy](t.obs, "read_decode", raw)
 }
+
 func (t *transaction) SaveContributionAdmissionPolicy(policy storage.ContributionAdmissionPolicy) error {
-	return t.save(`INSERT INTO storage.contribution_admission_policy(singleton,data) VALUES(true,$1) ON CONFLICT(singleton) DO UPDATE SET data=excluded.data`, policy)
+	b, err := marshalJSON(policy)
+	if err != nil {
+		return err
+	}
+	return t.safe("save", t.q.SaveContributionAdmissionPolicy(t.ctx, b))
 }
+
 func (t *transaction) Instances(limit int, after string) ([]storage.Instance, error) {
-	return t.instances(`SELECT `+readInstance+` FROM storage.instances WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
+	rows, err := t.q.ListInstances(t.ctx, db.ListInstancesParams{ID: after, Limit: int32(limit)})
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeInstances(t.obs, rows)
 }
+
 func (t *transaction) FallbackAlertPercent(id string) (int, error) {
-	var percent int
-	err := t.tx.QueryRowContext(t.ctx, `SELECT alert_percent FROM storage.fallback_alert_revisions WHERE instance_id=$1 ORDER BY revision DESC LIMIT 1`, id).Scan(&percent)
-	return percent, t.safe("read_fallback_alert", err)
+	percent, err := t.q.GetFallbackAlertPercent(t.ctx, id)
+	return int(percent), t.safe("read_fallback_alert", err)
 }
 
 func (t *transaction) SaveFallbackAlert(id string, revision int64, percent int) error {
 	// The caller holds the instance row lock. Both the immutable revision and
 	// the legacy projection become visible together on commit.
-	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO storage.fallback_alert_revisions(instance_id,revision,alert_percent) VALUES($1,$2,$3)`, id, revision, percent)
-	if err != nil {
+	if err := t.q.InsertFallbackAlertRevision(t.ctx, db.InsertFallbackAlertRevisionParams{
+		InstanceID:   id,
+		Revision:     revision,
+		AlertPercent: int32(percent),
+	}); err != nil {
 		return t.safe("append_fallback_alert", err)
 	}
-	result, err := t.tx.ExecContext(t.ctx, `UPDATE storage.instances
- SET data=jsonb_set(jsonb_set(data,'{alert_percent}',to_jsonb($3::integer)),'{revision}',to_jsonb($2::bigint))
- WHERE id=$1 AND data->>'adapter'='cos' AND data->>'ownership'='fallback'`, id, revision, percent)
-	if err != nil {
-		return t.safe("project_fallback_alert", err)
-	}
-	count, err := result.RowsAffected()
+	count, err := t.q.ProjectFallbackAlert(t.ctx, db.ProjectFallbackAlertParams{
+		ID:      id,
+		Column2: revision,
+		Column3: int32(percent),
+	})
 	if err != nil {
 		return t.safe("project_fallback_alert", err)
 	}
@@ -244,27 +319,32 @@ func (t *transaction) SaveFallbackAlert(id string, revision int64, percent int) 
 
 func (t *transaction) SaveInstance(v storage.Instance) error {
 	row := instanceRecord{Instance: v, QuotaObservation: v.QuotaObservation}
-	return t.save(`INSERT INTO storage.instances(id,account_domain,data) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET account_domain=excluded.account_domain,data=excluded.data`, row, v.ID, v.AccountDomain)
+	b, err := marshalJSON(row)
+	if err != nil {
+		return err
+	}
+	return t.safe("save", t.q.SaveInstance(t.ctx, db.SaveInstanceParams{
+		ID:            v.ID,
+		AccountDomain: v.AccountDomain,
+		Data:          b,
+	}))
 }
+
 func (t *transaction) DeleteRevokedInstance(id string) error {
-	var busy bool
-	if err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM storage.replicas WHERE instance_id=$1 AND data->>'state'<>'deleted') OR EXISTS(SELECT 1 FROM storage.jobs j JOIN storage.replicas r ON r.id=j.data->>'replica_id' WHERE r.instance_id=$1 AND j.state<>'done')`, id).Scan(&busy); err != nil {
+	busy, err := t.q.IsInstanceBusy(t.ctx, id)
+	if err != nil {
 		return safe(err)
 	}
 	if busy {
 		return storage.ErrConflict
 	}
-	if _, err := t.tx.ExecContext(t.ctx, `DELETE FROM storage.jobs WHERE state='done' AND data->>'replica_id' IN (SELECT id FROM storage.replicas WHERE instance_id=$1)`, id); err != nil {
+	if err := t.q.DeleteDoneJobsForInstance(t.ctx, id); err != nil {
 		return safe(err)
 	}
-	if _, err := t.tx.ExecContext(t.ctx, `DELETE FROM storage.replicas WHERE instance_id=$1 AND data->>'state'='deleted'`, id); err != nil {
+	if err := t.q.DeleteDeletedReplicasForInstance(t.ctx, id); err != nil {
 		return safe(err)
 	}
-	res, err := t.tx.ExecContext(t.ctx, `DELETE FROM storage.instances WHERE id=$1 AND data->>'state'='revoked' AND NOT (data->>'authorized')::boolean AND (data->>'used')::bigint=0 AND (data->>'reserved')::bigint=0`, id)
-	if err != nil {
-		return safe(err)
-	}
-	rows, err := res.RowsAffected()
+	rows, err := t.q.DeleteRevokedInstanceRow(t.ctx, id)
 	if err != nil {
 		return safe(err)
 	}
@@ -273,30 +353,65 @@ func (t *transaction) DeleteRevokedInstance(id string) error {
 	}
 	return nil
 }
+
 func (t *transaction) Object(id string) (storage.Object, error) {
-	return read[storage.Object](t, `SELECT data FROM storage.objects WHERE id=$1 FOR UPDATE`, id)
+	raw, err := t.q.GetObjectForUpdate(t.ctx, id)
+	if err != nil {
+		return storage.Object{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.Object](t.obs, "read_decode", raw)
 }
+
 func (t *transaction) ObjectSnapshot(id string) (storage.Object, error) {
-	return read[storage.Object](t, `SELECT data FROM storage.objects WHERE id=$1`, id)
+	raw, err := t.q.GetObjectSnapshot(t.ctx, id)
+	if err != nil {
+		return storage.Object{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.Object](t.obs, "read_decode", raw)
 }
+
 func (t *transaction) Objects(limit int, after string) ([]storage.Object, error) {
-	return list[storage.Object](t, `SELECT data FROM storage.objects WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
+	rows, err := t.q.ListObjects(t.ctx, db.ListObjectsParams{ID: after, Limit: int32(limit)})
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeSlice[storage.Object](t.obs, "list_decode", rows)
 }
+
 func (t *transaction) ActiveObjects(limit int, after string) ([]storage.Object, error) {
-	return list[storage.Object](t, `SELECT data FROM storage.objects WHERE id>$1 AND data->>'state'<>'deleted' ORDER BY id LIMIT $2`, after, limit)
+	rows, err := t.q.ListActiveObjects(t.ctx, db.ListActiveObjectsParams{ID: after, Limit: int32(limit)})
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeSlice[storage.Object](t.obs, "list_decode", rows)
 }
+
 func (t *transaction) SaveObject(v storage.Object) error {
-	return t.save(`INSERT INTO storage.objects(id,data) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, v, v.ID)
+	b, err := marshalJSON(v)
+	if err != nil {
+		return err
+	}
+	return t.safe("save", t.q.SaveObject(t.ctx, db.SaveObjectParams{ID: v.ID, Data: b}))
 }
+
 func (t *transaction) Replicas(id string) ([]storage.Replica, error) {
-	return list[storage.Replica](t, `SELECT data FROM storage.replicas WHERE object_id=$1 ORDER BY instance_id`, id)
+	rows, err := t.q.ListReplicasByObject(t.ctx, id)
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeSlice[storage.Replica](t.obs, "list_decode", rows)
 }
+
 func (t *transaction) ReplicasByObjects(ids []string) (map[string][]storage.Replica, error) {
 	out := make(map[string][]storage.Replica, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	items, err := list[storage.Replica](t, `SELECT data FROM storage.replicas WHERE object_id = ANY($1) ORDER BY object_id, instance_id`, ids)
+	rows, err := t.q.ListReplicasByObjects(t.ctx, ids)
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	items, err := decodeSlice[storage.Replica](t.obs, "list_decode", rows)
 	if err != nil {
 		return nil, err
 	}
@@ -305,72 +420,151 @@ func (t *transaction) ReplicasByObjects(ids []string) (map[string][]storage.Repl
 	}
 	return out, nil
 }
+
 func (t *transaction) SaveReplica(v storage.Replica) error {
-	return t.save(`INSERT INTO storage.replicas(id,object_id,instance_id,data) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, v, v.ID, v.ObjectID, v.InstanceID)
-}
-func (t *transaction) Job(id string) (storage.Job, error) {
-	return read[storage.Job](t, `SELECT data FROM storage.jobs WHERE id=$1 FOR UPDATE`, id)
-}
-func (t *transaction) SaveJob(v storage.Job) error {
-	var completedAt any
-	if v.State == "done" && !v.CompletedAt.IsZero() {
-		completedAt = v.CompletedAt
+	b, err := marshalJSON(v)
+	if err != nil {
+		return err
 	}
-	return t.save(`INSERT INTO storage.jobs(id,object_id,state,available_at,lease_until,completed_at,data) VALUES($1,$2,$3,$4,$5,CASE WHEN $3='done' THEN COALESCE($6::timestamptz,now()) END,$7) ON CONFLICT(id) DO UPDATE SET state=excluded.state,available_at=excluded.available_at,lease_until=excluded.lease_until,completed_at=CASE WHEN excluded.state='done' THEN COALESCE(storage.jobs.completed_at,excluded.completed_at) ELSE NULL END,data=excluded.data`, v, v.ID, v.ObjectID, v.State, v.AvailableAt, v.LeaseUntil, completedAt)
+	return t.safe("save", t.q.SaveReplica(t.ctx, db.SaveReplicaParams{
+		ID:         v.ID,
+		ObjectID:   v.ObjectID,
+		InstanceID: v.InstanceID,
+		Data:       b,
+	}))
 }
+
+func (t *transaction) Job(id string) (storage.Job, error) {
+	raw, err := t.q.GetJobForUpdate(t.ctx, id)
+	if err != nil {
+		return storage.Job{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.Job](t.obs, "read_decode", raw)
+}
+
+func (t *transaction) SaveJob(v storage.Job) error {
+	b, err := marshalJSON(v)
+	if err != nil {
+		return err
+	}
+	var completedAt pgtype.Timestamptz
+	if v.State == "done" && !v.CompletedAt.IsZero() {
+		completedAt = ts(v.CompletedAt)
+	}
+	return t.safe("save", t.q.SaveJob(t.ctx, db.SaveJobParams{
+		ID:          v.ID,
+		ObjectID:    v.ObjectID,
+		State:       v.State,
+		AvailableAt: ts(v.AvailableAt),
+		LeaseUntil:  ts(v.LeaseUntil),
+		Data:        b,
+		CompletedAt: completedAt,
+	}))
+}
+
 func (t *transaction) OutstandingJobs(exclude string, limit int) (int, error) {
-	var count int
-	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FROM (SELECT 1 FROM storage.jobs WHERE id<>$1 AND state IN ('pending','running') LIMIT $2) bounded`, exclude, limit).Scan(&count)
-	return count, t.safe("outstanding_jobs", err)
+	count, err := t.q.CountOutstandingJobs(t.ctx, db.CountOutstandingJobsParams{ID: exclude, Limit: int32(limit)})
+	return int(count), t.safe("outstanding_jobs", err)
 }
+
 func (t *transaction) JobTotals() (storage.JobTotals, error) {
-	var out storage.JobTotals
-	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FILTER (WHERE state='pending'),count(*) FILTER (WHERE state='running'),count(*) FILTER (WHERE state='blocked') FROM storage.jobs WHERE state IN ('pending','running','blocked')`).Scan(&out.Pending, &out.Running, &out.Blocked)
-	return out, t.safe("job_totals", err)
+	row, err := t.q.GetJobTotals(t.ctx)
+	return storage.JobTotals{
+		Pending: row.PendingCount,
+		Running: row.RunningCount,
+		Blocked: row.BlockedCount,
+	}, t.safe("job_totals", err)
 }
+
 func (t *transaction) FailedJobs(limit int, after string) ([]storage.Job, error) {
 	return t.FailedJobsFiltered(limit, after, "", "", "")
 }
+
 func (t *transaction) FailedJobsFiltered(limit int, after, state, kind, errorCode string) ([]storage.Job, error) {
-	return list[storage.Job](t, `SELECT data FROM storage.jobs WHERE id>$1 AND state IN ('pending','running','blocked') AND COALESCE(data->>'error_code','')<>'' AND ($2='' OR state=$2) AND ($3='' OR data->>'kind'=$3) AND ($4='' OR data->>'error_code'=$4) ORDER BY id LIMIT $5`, after, state, kind, errorCode, limit)
+	rows, err := t.q.ListFailedJobsFiltered(t.ctx, db.ListFailedJobsFilteredParams{
+		ID:      after,
+		Column2: state,
+		Column3: kind,
+		Column4: errorCode,
+		Limit:   int32(limit),
+	})
+	if err != nil {
+		return nil, t.safe("list", err)
+	}
+	return decodeSlice[storage.Job](t.obs, "list_decode", rows)
 }
+
 func (t *transaction) Idempotency(key string) (storage.Idempotency, error) {
-	return read[storage.Idempotency](t, `SELECT data FROM storage.idempotency WHERE key=$1 FOR UPDATE`, key)
+	raw, err := t.q.GetIdempotencyForUpdate(t.ctx, key)
+	if err != nil {
+		return storage.Idempotency{}, t.safe("read", err)
+	}
+	return decodeJSON[storage.Idempotency](t.obs, "read_decode", raw)
 }
+
 func (t *transaction) SaveIdempotency(v storage.Idempotency) error {
-	return t.save(`INSERT INTO storage.idempotency(key,expires_at,data) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at,data=excluded.data`, v, v.Key, v.ExpiresAt)
+	b, err := marshalJSON(v)
+	if err != nil {
+		return err
+	}
+	return t.safe("save", t.q.SaveIdempotency(t.ctx, db.SaveIdempotencyParams{
+		Key:       v.Key,
+		ExpiresAt: optTS(v.ExpiresAt),
+		Data:      b,
+	}))
 }
+
 func (t *transaction) PurgeRetention(cutoffs storage.RetentionCutoffs, limit int) (storage.RetentionResult, error) {
 	var out storage.RetentionResult
-	execDelete := func(query string, cutoff time.Time) (int, error) {
-		res, err := t.tx.ExecContext(t.ctx, query, cutoff, limit)
-		if err != nil {
-			return 0, safe(err)
-		}
-		rows, err := res.RowsAffected()
-		return int(rows), safe(err)
-	}
-	var err error
-	if out.Idempotency, err = execDelete(`DELETE FROM storage.idempotency WHERE ctid IN (SELECT ctid FROM storage.idempotency WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs.IdempotencyBefore); err != nil {
-		return out, err
-	}
-	if out.DeliveredOutbox, err = execDelete(`DELETE FROM storage.outbox WHERE ctid IN (SELECT ctid FROM storage.outbox WHERE delivered AND delivered_at <= $1 ORDER BY delivered_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs.DeliveredOutboxBefore); err != nil {
-		return out, err
-	}
-	if out.CompletedJobs, err = execDelete(`DELETE FROM storage.jobs WHERE ctid IN (SELECT ctid FROM storage.jobs WHERE state='done' AND completed_at <= $1 ORDER BY completed_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs.CompletedJobsBefore); err != nil {
-		return out, err
-	}
-	orphans, err := execDelete(`DELETE FROM storage.custody_operations WHERE ctid IN (SELECT ctid FROM storage.custody_operations WHERE orphan_purge_after < $1 ORDER BY orphan_purge_after LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs.IdempotencyBefore)
+	n, err := t.q.PurgeExpiredIdempotency(t.ctx, db.PurgeExpiredIdempotencyParams{
+		ExpiresAt: ts(cutoffs.IdempotencyBefore),
+		Limit:     int32(limit),
+	})
 	if err != nil {
-		return out, err
+		return out, safe(err)
 	}
-	limit -= orphans
-	if out.CustodyOperations, err = execDelete(`DELETE FROM storage.custody_operations WHERE ctid IN (SELECT o.ctid FROM storage.custody_operations o WHERE o.orphan_purge_after IS NULL AND COALESCE((o.data->>'Complete')::boolean,false) AND o.completed_at <= $1 AND NOT EXISTS (SELECT 1 FROM storage.custody_bindings b WHERE b.data->>'request_id'=o.id AND b.data->>'state'<>'ready') ORDER BY o.completed_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoffs.CompletedCustodyBefore); err != nil {
-		return out, err
+	out.Idempotency = int(n)
+
+	n, err = t.q.PurgeDeliveredOutbox(t.ctx, db.PurgeDeliveredOutboxParams{
+		Column1: ts(cutoffs.DeliveredOutboxBefore),
+		Column2: int32(limit),
+	})
+	if err != nil {
+		return out, safe(err)
 	}
-	out.CustodyOperations += orphans
+	out.DeliveredOutbox = int(n)
+
+	n, err = t.q.PurgeCompletedJobs(t.ctx, db.PurgeCompletedJobsParams{
+		CompletedAt: ts(cutoffs.CompletedJobsBefore),
+		Limit:       int32(limit),
+	})
+	if err != nil {
+		return out, safe(err)
+	}
+	out.CompletedJobs = int(n)
+
+	orphans, err := t.q.PurgeOrphanCustodyOperations(t.ctx, db.PurgeOrphanCustodyOperationsParams{
+		OrphanPurgeAfter: ts(cutoffs.IdempotencyBefore),
+		Limit:            int32(limit),
+	})
+	if err != nil {
+		return out, safe(err)
+	}
+	remaining := limit - int(orphans)
+	if remaining < 0 {
+		remaining = 0
+	}
+	completed, err := t.q.PurgeCompletedCustodyOperations(t.ctx, db.PurgeCompletedCustodyOperationsParams{
+		CompletedAt: ts(cutoffs.CompletedCustodyBefore),
+		Limit:       int32(remaining),
+	})
+	if err != nil {
+		return out, safe(err)
+	}
+	out.CustodyOperations = int(orphans + completed)
 	return out, nil
 }
+
 func (t *transaction) Event(v storage.Event) error {
 	v.SpecVersion = "1.0"
 	v.Source = "stuhelper://storage"
@@ -382,14 +576,23 @@ func (t *transaction) Event(v storage.Event) error {
 		v.Subject = "instance/" + v.ObjectID
 	}
 	v.DataContentType = "application/json"
-	var revision int64
-	if err := t.tx.QueryRowContext(t.ctx, `INSERT INTO storage.event_streams(subject,revision) VALUES($1,1) ON CONFLICT(subject) DO UPDATE SET revision=storage.event_streams.revision+1 RETURNING revision`, v.Subject).Scan(&revision); err != nil {
+	revision, err := t.q.NextEventStreamRevision(t.ctx, v.Subject)
+	if err != nil {
 		return t.safe("event_stream", err)
 	}
 	v.Data = storage.EventData{Revision: revision, PolicyRevision: v.Revision, ObjectID: v.ObjectID, JobID: v.JobID}
 	v.Type += ".v1"
-	if err := t.save(`INSERT INTO storage.outbox(id,data) VALUES($1,$2)`, v, v.ID); err != nil {
+	payload, err := marshalJSON(v)
+	if err != nil {
 		return err
+	}
+	if _, err := storageOutbox.Enqueue(t.ctx, t.tx, outbox.Event{
+		Topic:       v.Type,
+		AggregateID: v.Subject,
+		Revision:    revision,
+		Payload:     payload,
+	}); err != nil {
+		return t.safe("save", err)
 	}
 	result := v.AuditResult
 	switch result {
@@ -401,21 +604,35 @@ func (t *transaction) Event(v storage.Event) error {
 	if school == "" {
 		school = "*"
 	}
-	if err := t.save(`INSERT INTO storage.audit(id,reason,result,audit_school,data) VALUES($1,$2,$3,$4,$5)`, struct {
+	auditData, err := marshalJSON(struct {
 		Event         storage.Event       `json:"event"`
 		Actor         storage.Principal   `json:"actor"`
 		TrustDecision *storage.TrustState `json:"trust_decision,omitempty"`
-	}{v, v.Actor, v.TrustDecision}, v.ID, v.Reason, result, school); err != nil {
+	}{v, v.Actor, v.TrustDecision})
+	if err != nil {
 		return err
 	}
-	_, err := t.tx.ExecContext(t.ctx, `SELECT pg_notify('storage_outbox', $1)`, v.Subject)
-	return t.safe("outbox_notify", err)
+	if err := t.q.InsertAudit(t.ctx, db.InsertAuditParams{
+		ID:          v.ID,
+		Reason:      v.Reason,
+		Result:      result,
+		AuditSchool: school,
+		Data:        auditData,
+	}); err != nil {
+		return t.safe("save", err)
+	}
+	return t.safe("outbox_notify", t.q.NotifyOutbox(t.ctx, v.Subject))
 }
+
 func (r *Repository) Claim(ctx context.Context, owner string, now time.Time, lease time.Duration) (storage.Job, error) {
 	var result storage.Job
 	err := r.Transaction(ctx, func(tx storage.Transaction) error {
 		t := tx.(*transaction)
-		j, err := read[storage.Job](t, `SELECT data FROM storage.jobs WHERE (state='pending' AND available_at<=$1) OR (state='running' AND lease_until<=$1) ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`, now)
+		raw, err := t.q.ClaimNextJob(t.ctx, ts(now))
+		if err != nil {
+			return t.safe("read", err)
+		}
+		j, err := decodeJSON[storage.Job](t.obs, "read_decode", raw)
 		if err != nil {
 			return err
 		}
@@ -432,6 +649,7 @@ func (r *Repository) Claim(ctx context.Context, owner string, now time.Time, lea
 	})
 	return result, err
 }
+
 func (r *Repository) PendingEvents(ctx context.Context, limit int) ([]storage.Event, error) {
 	return r.PendingEventsExcluding(ctx, limit, nil)
 }
@@ -456,27 +674,28 @@ func (r *Repository) PendingEventsAfter(ctx context.Context, limit int, afterSeq
 	var out []storage.Event
 	err := r.Transaction(ctx, func(tx storage.Transaction) error {
 		t := tx.(*transaction)
-		rows, err := t.tx.QueryContext(t.ctx, `SELECT seq, data FROM storage.outbox WHERE NOT delivered AND seq>$1 AND NOT (data->>'subject' = ANY($2)) ORDER BY seq ASC LIMIT $3`, afterSeq, excludeSubjects, limit)
+		rows, err := t.q.ListPendingOutboxEventsAfter(t.ctx, db.ListPendingOutboxEventsAfterParams{
+			Column1: afterSeq,
+			Column2: excludeSubjects,
+			Limit:   int32(limit),
+		})
 		if err != nil {
 			return safe(err)
 		}
-		defer rows.Close()
-		out = make([]storage.Event, 0)
-		for rows.Next() {
-			var seq int64
-			var b []byte
+		out = make([]storage.Event, 0, len(rows))
+		for _, row := range rows {
 			var item storage.Event
-			if rows.Scan(&seq, &b) != nil || json.Unmarshal(b, &item) != nil {
+			if json.Unmarshal(row.Payload, &item) != nil {
 				return storage.ErrUnavailable
 			}
-			item.Sequence = seq
+			item.Sequence = row.Seq
 			out = append(out, item)
 		}
-		return safe(rows.Err())
+		return nil
 	})
 	return out, err
 }
+
 func (r *Repository) AcknowledgeEvent(ctx context.Context, id string) error {
-	_, err := r.DB.ExecContext(ctx, `UPDATE storage.outbox SET delivered=true, delivered_at=COALESCE(delivered_at,GREATEST(now(),(data->>'time')::timestamptz)) WHERE id=$1`, id)
-	return r.safe("acknowledge_event", err)
+	return r.safe("acknowledge_event", db.New(r.Pool).AcknowledgeOutboxEvent(ctx, id))
 }

@@ -278,7 +278,7 @@ func newBHpanRecoveryHarness(t *testing.T) (*harness, *bhpanFakeClient, *bhpanFa
 		VerificationAge:    time.Minute,
 		MaxAttempts:        3,
 	}
-	repo := &postgres.Repository{DB: base.db}
+	repo := &postgres.Repository{Pool: base.pool}
 	svc, err := storage.New(repo, base.auth, pool, pool, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +452,7 @@ func TestFreshUploadAndUnissuedDeleteSkipRootListingAndShardSubdirectories(t *te
 		VerificationAge:    time.Minute,
 		MaxAttempts:        3,
 	}
-	repo := &postgres.Repository{DB: base.db}
+	repo := &postgres.Repository{Pool: base.pool}
 	svc, err := storage.New(repo, base.auth, pool, pool, cfg)
 	if err != nil {
 		t.Fatal(err)

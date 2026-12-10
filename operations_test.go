@@ -14,7 +14,6 @@ import (
 
 	storage "github.com/StuHelper/stuhelper-storage"
 	"github.com/StuHelper/stuhelper-storage/httpapi"
-	"github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/StuHelper/stuhelper-storage/sdk"
 )
 
@@ -313,9 +312,7 @@ func TestClaimIndexesExcludeCompletedJobsAfterUpgrade(t *testing.T) {
 	if _, err := h.admin.Exec("CREATE INDEX IF NOT EXISTS jobs_claim ON storage.jobs(state,available_at,lease_until)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.admin.Exec(postgres.Schema); err != nil {
-		t.Fatal(err)
-	}
+	h.reapplyStorageMigration(t)
 	var full, partial int
 	err := h.db.QueryRow(`SELECT count(*) FILTER (WHERE indpred IS NULL), count(*) FILTER (WHERE indpred IS NOT NULL)
         FROM pg_index WHERE indrelid='storage.jobs'::regclass AND pg_get_indexdef(indexrelid) LIKE '%(state, available_at, lease_until)%'`).Scan(&full, &partial)

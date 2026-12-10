@@ -2,16 +2,21 @@ package contribution
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
-	storage "github.com/StuHelper/stuhelper-storage"
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/StuHelper/stuhelper-platform/cache"
+	"github.com/StuHelper/stuhelper-platform/transport"
+	storage "github.com/StuHelper/stuhelper-storage"
 )
 
 // Admission policy may be lowered while older bindings remain in the registry.
@@ -19,26 +24,21 @@ const registryLimit = 100
 
 const maxSafeJSInt int64 = (1 << 53) - 1
 
-type statsCall struct {
-	done chan struct{}
-	val  Statistics
-	err  error
+type cachedStatistics struct {
+	stats   Statistics
+	payload transport.EncodedPayload
 }
 
-// Service manages contribution lifecycle and holds a 1-entry aggregate cache
+// Service manages contribution lifecycle and holds an L3 ReadThroughCache
 // for anonymous Statistics (source: contribution.contributions, default TTL 5s,
 // invalidated on local mutations, Sweep transitions and RunOne completions).
 type Service struct {
-	repo           Repository
-	auth           Authorizer
-	store          Store
-	cfg            Config
-	statsMu        sync.Mutex
-	statsCached    Statistics
-	statsExpiresAt time.Time
-	statsGen       uint64
-	statsInFlight  *statsCall
-	auditSeq       atomic.Uint64
+	repo       Repository
+	auth       Authorizer
+	store      Store
+	cfg        Config
+	statsCache *cache.ReadThroughCache[string, cachedStatistics]
+	auditSeq   atomic.Uint64
 }
 
 func New(r Repository, a Authorizer, st Store, c Config) (*Service, error) {
@@ -65,14 +65,16 @@ func New(r Repository, a Authorizer, st Store, c Config) (*Service, error) {
 		}
 	}
 	c.Policy.Adapters = slices.Clone(p.Adapters)
-	return &Service{repo: r, auth: a, store: st, cfg: c}, nil
+	var statsCache *cache.ReadThroughCache[string, cachedStatistics]
+	if c.StatisticsCacheTTL > 0 {
+		statsCache = cache.New[string, cachedStatistics](8, c.StatisticsCacheTTL, c.Clock)
+	}
+	return &Service{repo: r, auth: a, store: st, cfg: c, statsCache: statsCache}, nil
 }
 func (s *Service) invalidateStatistics() {
-	s.statsMu.Lock()
-	s.statsGen++
-	s.statsInFlight = nil
-	s.statsExpiresAt = time.Time{}
-	s.statsMu.Unlock()
+	if s.statsCache != nil {
+		s.statsCache.InvalidateAll()
+	}
 }
 func sanitizeDisplayLabel(raw *string) (string, bool, error) {
 	if raw == nil {
@@ -959,50 +961,58 @@ func (s *Service) List(ctx context.Context, p Principal, n int, after string) (O
 	}
 	return out, nil
 }
-func (s *Service) Statistics(ctx context.Context) (Statistics, error) {
+func encodeStatisticsPayload(val Statistics) (transport.EncodedPayload, error) {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return transport.EncodedPayload{}, ErrUnavailable
+	}
+	sum := sha256.Sum256(raw)
+	return transport.EncodedPayload{
+		ETagRevision: hex.EncodeToString(sum[:16]),
+		RawJSON:      raw,
+	}, nil
+}
+
+func (s *Service) readStatistics(ctx context.Context) (cachedStatistics, error) {
 	if err := ctx.Err(); err != nil {
+		return cachedStatistics{}, err
+	}
+	load := func(loadCtx context.Context) (cachedStatistics, error) {
+		computeCtx, cancel := context.WithTimeout(context.WithoutCancel(loadCtx), s.cfg.OperationTimeout)
+		defer cancel()
+		val, err := s.computeStatistics(computeCtx)
+		if err != nil {
+			return cachedStatistics{}, err
+		}
+		payload, err := encodeStatisticsPayload(val)
+		if err != nil {
+			return cachedStatistics{}, err
+		}
+		return cachedStatistics{
+			stats:   val,
+			payload: payload,
+		}, nil
+	}
+	if s.cfg.StatisticsCacheTTL <= 0 || s.statsCache == nil {
+		return load(ctx)
+	}
+	return s.statsCache.Get(ctx, "statistics", load)
+}
+
+func (s *Service) Statistics(ctx context.Context) (Statistics, error) {
+	entry, err := s.readStatistics(ctx)
+	if err != nil {
 		return Statistics{}, err
 	}
-	s.statsMu.Lock()
-	if s.cfg.StatisticsCacheTTL > 0 && s.now().Before(s.statsExpiresAt) {
-		cached := s.statsCached
-		s.statsMu.Unlock()
-		return cached, nil
-	}
-	if call := s.statsInFlight; call != nil {
-		s.statsMu.Unlock()
-		select {
-		case <-call.done:
-			return call.val, call.err
-		case <-ctx.Done():
-			return Statistics{}, ctx.Err()
-		}
-	}
-	call := &statsCall{done: make(chan struct{})}
-	gen := s.statsGen
-	s.statsInFlight = call
-	s.statsMu.Unlock()
+	return entry.stats, nil
+}
 
-	computeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.OperationTimeout)
-	val, err := s.computeStatistics(computeCtx)
-	cancel()
-
-	s.statsMu.Lock()
-	call.val, call.err = val, err
-	if err == nil && s.cfg.StatisticsCacheTTL > 0 && s.statsGen == gen {
-		s.statsCached = val
-		s.statsExpiresAt = s.now().Add(s.cfg.StatisticsCacheTTL)
+func (s *Service) StatisticsEncoded(ctx context.Context) (transport.EncodedPayload, error) {
+	entry, err := s.readStatistics(ctx)
+	if err != nil {
+		return transport.EncodedPayload{}, err
 	}
-	if s.statsInFlight == call {
-		s.statsInFlight = nil
-	}
-	close(call.done)
-	s.statsMu.Unlock()
-
-	if ctx.Err() != nil {
-		return Statistics{}, ctx.Err()
-	}
-	return val, err
+	return entry.payload, nil
 }
 func (s *Service) computeStatistics(ctx context.Context) (Statistics, error) {
 	out := Statistics{Status: "current", GeneratedAt: s.now()}

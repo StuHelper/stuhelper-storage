@@ -21,6 +21,7 @@ check: require-test-dsns check-generated check-sdk
 	pnpm exec stuhelper-check repository
 	node scripts/check-module.mjs
 	pnpm exec stuhelper-check docs
+	pnpm exec stuhelper-check standards --gates=go-pgxpool,go-sqlc,go-outbox,go-etag --require-l3-cache --require-outbox
 	test -z "$$(gofmt -l .)"
 	go vet ./...
 	go test -race ./...

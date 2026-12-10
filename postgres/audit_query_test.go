@@ -7,6 +7,7 @@ import (
 	"fmt"
 	a "github.com/StuHelper/stuhelper-storage/auditquery"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"os"
 	"strings"
@@ -39,7 +40,18 @@ func TestPublicAuditQuery(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer db.Close()
-	if _, e = db.Exec(Schema); e != nil {
+	ctx := context.Background()
+	adminPoolCfg, e := pgxpool.ParseConfig(dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	adminPoolCfg.ConnConfig.Database = name
+	adminPool, e := pgxpool.NewWithConfig(ctx, adminPoolCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer adminPool.Close()
+	if e = Migrate(ctx, adminPool); e != nil {
 		t.Fatal(e)
 	}
 	role := name + "_reader"
@@ -57,8 +69,18 @@ func TestPublicAuditQuery(t *testing.T) {
 	if _, e = runtimeDB.Exec(`DELETE FROM storage.audit`); e == nil {
 		t.Fatal("runtime reader can delete audit")
 	}
-	ctx := context.Background()
-	repo := &Repository{DB: runtimeDB}
+	runtimePoolCfg, e := pgxpool.ParseConfig(dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	runtimePoolCfg.ConnConfig.Database = name
+	runtimePoolCfg.ConnConfig.User = role
+	runtimePool, e := pgxpool.NewWithConfig(ctx, runtimePoolCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer runtimePool.Close()
+	repo := &Repository{Pool: runtimePool}
 	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
 	put := func(tx interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)

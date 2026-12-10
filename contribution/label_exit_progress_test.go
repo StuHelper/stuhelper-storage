@@ -303,10 +303,8 @@ func TestControlRevisionMigrationPreservesActiveBindingAndIdempotentReplay(t *te
 UPDATE contribution.contributions SET data=data #- '{View,control_revision}';
 UPDATE contribution.replays SET data=data #- '{Result,control_revision}';`)
 	must(t, err)
-	for range 2 {
-		_, err = h.admin.Exec(cp.Schema)
-		must(t, err)
-	}
+	h.reapplyContributionMigration(t)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
 	replayed, err := h.s.Create(h.ctx, user, "create", request)
 	must(t, err)
 	active := h.get(t, created.ID)

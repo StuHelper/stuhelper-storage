@@ -25,6 +25,8 @@ import (
 	"github.com/StuHelper/stuhelper-storage/httpapi"
 	"github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/StuHelper/stuhelper-storage/sdk"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 type clock struct {
@@ -234,12 +236,45 @@ type harness struct {
 	s         *storage.Service
 	repo      *postgres.Repository
 	db, admin *sql.DB
+	pool      *pgxpool.Pool
+	adminPool *pgxpool.Pool
 	provider  *provider
 	auth      *authorization
 	clock     *clock
 	actor     storage.Principal
 	ctx       context.Context
 	cfg       storage.Config
+}
+
+func (h *harness) reapplyStorageMigration(t *testing.T) {
+	t.Helper()
+	if _, err := h.admin.Exec(`DROP TABLE IF EXISTS storage.goose_db_version, storage.schema_migration_checksums`); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.Migrate(h.ctx, h.adminPool); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func openStorageTestPool(t *testing.T, dsn, database, role string) *pgxpool.Pool {
+	t.Helper()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if database != "" {
+		cfg.ConnConfig.Database = database
+	}
+	if role != "" {
+		cfg.ConnConfig.User = role
+	}
+	cfg.MaxConns = 12
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 func harnessFor(t *testing.T, configure ...func(*storage.Config)) *harness {
@@ -273,16 +308,21 @@ func harnessFor(t *testing.T, configure ...func(*storage.Config)) *harness {
 		}
 		control.Close()
 	})
-	if _, err = admin.Exec(postgres.Schema); err != nil {
+	adminPool := openStorageTestPool(t, dsn, name, "")
+	if err = postgres.Migrate(ctx, adminPool); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = admin.Exec(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='storage_test_runtime') THEN CREATE ROLE storage_test_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; END IF; END $$;
 GRANT USAGE ON SCHEMA storage TO storage_test_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO storage_test_runtime;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA storage TO storage_test_runtime;
 REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit, storage.custody_term_policy_revisions FROM storage_test_runtime;
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM storage_test_runtime;
 REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM storage_test_runtime;
 REVOKE UPDATE,DELETE,TRUNCATE ON storage.fallback_alert_revisions,storage.transfer_policy_revisions FROM storage_test_runtime;
+REVOKE DELETE,TRUNCATE ON storage.outbox_events, storage.inbox_revisions FROM storage_test_runtime;
+REVOKE UPDATE,DELETE,TRUNCATE ON storage.inbox_receipts FROM storage_test_runtime;
+GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO storage_test_runtime;
 CREATE SCHEMA other_module;
 CREATE TABLE other_module.private_data(id integer);
 REVOKE ALL ON SCHEMA other_module FROM PUBLIC;
@@ -295,7 +335,8 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;`); err != nil {
 	}
 	db.SetMaxOpenConns(12)
 	t.Cleanup(func() { db.Close() })
-	repo := &postgres.Repository{DB: db}
+	pool := openStorageTestPool(t, dsn, name, "storage_test_runtime")
+	repo := &postgres.Repository{Pool: pool}
 	auth := &authorization{}
 	p := &provider{files: map[string]map[string][]byte{}, accounts: map[string]string{}}
 	c := &clock{now: time.Now().UTC()}
@@ -312,7 +353,7 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;`); err != nil {
 			t.Error(err)
 		}
 	})
-	return &harness{s, repo, db, admin, p, auth, c, storage.Principal{Issuer: "test-issuer", Subject: "operator"}, ctx, cfg}
+	return &harness{s, repo, db, admin, pool, adminPool, p, auth, c, storage.Principal{Issuer: "test-issuer", Subject: "operator"}, ctx, cfg}
 }
 func (h *harness) instance(t *testing.T, id, owner string, limit int64) storage.Instance {
 	t.Helper()
@@ -579,7 +620,7 @@ func TestRuntimeDatabaseIdentityAndAtomicAuditOutbox(t *testing.T) {
 	if err := h.repo.CheckRuntime(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&postgres.Repository{DB: h.admin}).CheckRuntime(h.ctx); !errors.Is(err, storage.ErrDenied) {
+	if err := (&postgres.Repository{Pool: h.adminPool}).CheckRuntime(h.ctx); !errors.Is(err, storage.ErrDenied) {
 		t.Fatal("accepted administrative database identity", err)
 	}
 	for _, query := range []string{`SELECT * FROM other_module.private_data`, `CREATE TABLE storage.forbidden(id integer)`, `DELETE FROM storage.audit`} {
@@ -771,6 +812,28 @@ func TestAuditRetentionBoundarySchoolProjectionAndReviewAudit(t *testing.T) {
 	if err := h.repo.CheckRuntime(h.ctx); err != nil {
 		t.Fatalf("CheckRuntime rejected valid read-only audit_retention grant: %v", err)
 	}
+	// CheckRuntime must also enforce least-privilege outbox ACL matching ops roles.
+	if _, err := h.admin.Exec(`GRANT DELETE ON storage.outbox_events TO storage_test_runtime`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.repo.CheckRuntime(h.ctx); !errors.Is(err, storage.ErrDenied) {
+		t.Fatalf("CheckRuntime permitted DELETE on storage.outbox_events: %v", err)
+	}
+	if _, err := h.admin.Exec(`REVOKE DELETE ON storage.outbox_events FROM storage_test_runtime`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.admin.Exec(`REVOKE EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) FROM storage_test_runtime`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.repo.CheckRuntime(h.ctx); !errors.Is(err, storage.ErrDenied) {
+		t.Fatalf("CheckRuntime permitted missing prune_delivered_outbox EXECUTE grant: %v", err)
+	}
+	if _, err := h.admin.Exec(`GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO storage_test_runtime`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.repo.CheckRuntime(h.ctx); err != nil {
+		t.Fatalf("CheckRuntime rejected restored outbox ACL: %v", err)
+	}
 
 	// 2. Object operations and ReviewDownload (both regular object and shared content) must project school scope, result='success', and review audit.
 	h.instance(t, "audit-inst", "platform", 4096)
@@ -890,16 +953,22 @@ func TestOutboxSequencePreservesSubjectOrderAndAvoidsHeadOfLineStarvation(t *tes
 func TestOutboxUpgradePreservesPendingRevisions(t *testing.T) {
 	h := harnessFor(t)
 	// The old layout permits heap order to differ from stream order (e.g. after a restore).
-	_, err := h.admin.Exec(`ALTER TABLE storage.outbox DROP COLUMN seq;
-        INSERT INTO storage.outbox(id,data,delivered) VALUES
-        ('c','{"subject":"object/test","id":"c","data":{"revision":3}}',false),
-        ('b','{"subject":"object/test","id":"b","data":{"revision":2}}',false),
-        ('a','{"subject":"object/test","id":"a","data":{"revision":1}}',true)`)
+	_, err := h.admin.Exec(`
+DROP TABLE storage.outbox_events;
+CREATE TABLE storage.outbox(id text PRIMARY KEY, data jsonb NOT NULL, delivered boolean NOT NULL DEFAULT false);
+INSERT INTO storage.outbox(id,data,delivered) VALUES
+('c','{"subject":"object/test","id":"c","data":{"revision":3}}',false),
+('b','{"subject":"object/test","id":"b","data":{"revision":2}}',false),
+('a','{"subject":"object/test","id":"a","data":{"revision":1}}',true)`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.reapplyStorageMigration(t)
+	if _, err := h.admin.Exec(`GRANT SELECT,INSERT,UPDATE ON storage.outbox_events TO storage_test_runtime; GRANT USAGE ON ALL SEQUENCES IN SCHEMA storage TO storage_test_runtime; GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO storage_test_runtime;`); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		if _, err := h.admin.Exec(postgres.Schema); err != nil {
+		if err := postgres.Migrate(h.ctx, h.adminPool); err != nil {
 			t.Fatal(err)
 		}
 		events, err := h.repo.PendingEvents(h.ctx, 10)
@@ -1024,10 +1093,10 @@ func TestOutboxDeliveryResumesOlderCommittedAndExcludedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO storage.outbox(id,data) VALUES('late','{"id":"late","subject":"object/late"}')`); err != nil {
+	if _, err = tx.Exec(`INSERT INTO storage.outbox_events(topic,aggregate_id,revision,payload) VALUES('storage.test','object/late',1,'{"id":"late","subject":"object/late"}')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.admin.Exec(`INSERT INTO storage.outbox(id,data) VALUES('blocked','{"id":"blocked","subject":"object/blocked"}'),('ready','{"id":"ready","subject":"object/ready"}')`); err != nil {
+	if _, err = h.admin.Exec(`INSERT INTO storage.outbox_events(topic,aggregate_id,revision,payload) VALUES('storage.test','object/blocked',1,'{"id":"blocked","subject":"object/blocked"}'),('storage.test','object/ready',1,'{"id":"ready","subject":"object/ready"}')`); err != nil {
 		t.Fatal(err)
 	}
 	first, err := h.repo.PendingEventsExcluding(h.ctx, 10, []string{"object/blocked"})
