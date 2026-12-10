@@ -1,16 +1,35 @@
 package postgres
 
-import contribution "github.com/StuHelper/stuhelper-storage/contribution"
+import (
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/postgres/internal/db"
+)
 
 func (t *transaction) CurrentPolicyRevision() (contribution.PolicyRevision, error) {
-	row, err := read[contribution.PolicyWrite](t, `SELECT data FROM contribution.policy_revisions ORDER BY revision DESC LIMIT 1`)
+	raw, err := t.q.GetCurrentPolicyRevision(t.ctx)
+	if err != nil {
+		return contribution.PolicyRevision{}, safe(err)
+	}
+	row, err := decodeOne[contribution.PolicyWrite](raw)
 	return row.PolicyRevision, err
 }
 
 func (t *transaction) PolicyRevisionByRequest(key string) (contribution.PolicyWrite, error) {
-	return read[contribution.PolicyWrite](t, `SELECT data FROM contribution.policy_revisions WHERE request_key=$1`, key)
+	raw, err := t.q.GetPolicyRevisionByRequest(t.ctx, key)
+	if err != nil {
+		return contribution.PolicyWrite{}, safe(err)
+	}
+	return decodeOne[contribution.PolicyWrite](raw)
 }
 
 func (t *transaction) AppendPolicyRevision(write contribution.PolicyWrite) error {
-	return t.save(`INSERT INTO contribution.policy_revisions(revision,request_key,data) VALUES($1,$2,$3)`, write, write.Revision, write.RequestKey)
+	b, err := marshalJSON(write)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.AppendPolicyRevision(t.ctx, db.AppendPolicyRevisionParams{
+		Revision:   write.Revision,
+		RequestKey: write.RequestKey,
+		Data:       b,
+	}))
 }

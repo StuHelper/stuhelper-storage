@@ -74,7 +74,7 @@ func TestOperatorInstanceCommandsFenceReplayAndPreserveCustody(t *testing.T) {
 	if err = h.db.QueryRowContext(h.ctx, `SELECT count(*) FROM storage.audit WHERE data->'event'->>'type'='storage.instance.pause.v1'`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("audit duplicated", count, err)
 	}
-	if err = h.db.QueryRowContext(h.ctx, `SELECT count(*) FROM storage.outbox WHERE data->>'type'='storage.instance.pause.v1'`).Scan(&count); err != nil || count != 1 {
+	if err = h.db.QueryRowContext(h.ctx, `SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'='storage.instance.pause.v1'`).Scan(&count); err != nil || count != 1 {
 		t.Fatal("outbox duplicated", count, err)
 	}
 }

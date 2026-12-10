@@ -65,7 +65,7 @@ func TestNonResourcePurposeLimitsOnlyApplyToNewUploads(t *testing.T) {
 	must(t, err)
 	var history, events, audit int
 	must(t, h.db.QueryRow(`SELECT count(*) FROM media.upload_purpose_policy_revisions`).Scan(&history))
-	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox WHERE data->>'type'='media.upload_purpose_policy.updated.v1'`).Scan(&events))
+	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.upload_purpose_policy.updated.v1'`).Scan(&events))
 	must(t, h.db.QueryRow(`SELECT count(*) FROM media.audit WHERE data#>>'{event,type}'='media.upload_purpose_policy.updated.v1'
 		AND data#>>'{actor,subject}'=$1`, user.Subject).Scan(&audit))
 	if history != 1 || events != 1 || audit != 1 {

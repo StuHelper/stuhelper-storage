@@ -48,14 +48,10 @@ func restrictedIntakeFixture(t *testing.T) (*harness, *storage.Service, storage.
 	if err := h.admin.QueryRow(`SELECT current_database()`).Scan(&database); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("pgx", os.Getenv("STUHELPER_STORAGE_TEST_DSN")+" dbname="+database+" user=storage_test_runtime application_name=storage-intake-second")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	otherPool := openStorageTestPool(t, os.Getenv("STUHELPER_STORAGE_TEST_DSN"), database, "storage_test_runtime")
 	cfg := h.cfg
 	cfg.TemporaryDirectory = t.TempDir()
-	other, err := storage.New(&postgres.Repository{DB: db}, h.auth, h.provider, h.provider, cfg)
+	other, err := storage.New(&postgres.Repository{Pool: otherPool}, h.auth, h.provider, h.provider, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +189,7 @@ func TestRestrictedIntakePauseOrdersEnvelopeAllocations(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer lock.Rollback()
-		if _, err := lock.ExecContext(ctx, `LOCK TABLE storage.outbox IN SHARE MODE`); err != nil {
+		if _, err := lock.ExecContext(ctx, `LOCK TABLE storage.outbox_events IN SHARE MODE`); err != nil {
 			t.Fatal(err)
 		}
 		paused := make(chan error, 1)
@@ -201,13 +197,13 @@ func TestRestrictedIntakePauseOrdersEnvelopeAllocations(t *testing.T) {
 			_, err := h.s.ReplaceRestrictedIntake(ctx, h.actor, "pause", storage.RestrictedIntake{Paused: true})
 			paused <- err
 		}()
-		waitForRestrictedIntakeLock(t, ctx, h.admin, "INSERT INTO storage.outbox%")
+		waitForRestrictedIntakeLock(t, ctx, h.admin, `%INSERT INTO%outbox_events%`)
 		upload := make(chan error, 1)
 		go func() {
 			_, err := other.Ingest(ctx, h.actor, pending.ID, "upload", bytes.NewReader(data))
 			upload <- err
 		}()
-		waitForRestrictedIntakeLock(t, ctx, h.admin, "SELECT revision, paused FROM storage.restricted_intake%FOR SHARE")
+		waitForRestrictedIntakeLock(t, ctx, h.admin, "%SELECT revision, paused FROM storage.restricted_intake%FOR SHARE%")
 		if err := lock.Commit(); err != nil {
 			t.Fatal(err)
 		}
@@ -243,13 +239,13 @@ func TestRestrictedIntakePauseOrdersEnvelopeAllocations(t *testing.T) {
 			status, err := other.Create(ctx, h.actor, "create", req)
 			create <- creation{status, err}
 		}()
-		waitForRestrictedIntakeLock(t, ctx, h.admin, "INSERT INTO storage.objects%")
+		waitForRestrictedIntakeLock(t, ctx, h.admin, "%INSERT INTO storage.objects%")
 		paused := make(chan error, 1)
 		go func() {
 			_, err := h.s.ReplaceRestrictedIntake(ctx, h.actor, "pause", storage.RestrictedIntake{Paused: true})
 			paused <- err
 		}()
-		waitForRestrictedIntakeLock(t, ctx, h.admin, "UPDATE storage.restricted_intake%")
+		waitForRestrictedIntakeLock(t, ctx, h.admin, "%UPDATE storage.restricted_intake%")
 		if err := lock.Commit(); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +257,7 @@ func TestRestrictedIntakePauseOrdersEnvelopeAllocations(t *testing.T) {
 			t.Fatal(err)
 		}
 		var first, second int64
-		if err := h.admin.QueryRowContext(ctx, `SELECT (SELECT seq FROM storage.outbox WHERE data->>'subject'=$1 AND data->>'type'='storage.object.created.v1'),(SELECT seq FROM storage.outbox WHERE data->>'type'='storage.restricted_intake.paused.v1')`, "object/"+existing.result.ID).Scan(&first, &second); err != nil || first >= second {
+		if err := h.admin.QueryRowContext(ctx, `SELECT (SELECT seq FROM storage.outbox_events WHERE payload->>'subject'=$1 AND payload->>'type'='storage.object.created.v1'),(SELECT seq FROM storage.outbox_events WHERE payload->>'type'='storage.restricted_intake.paused.v1')`, "object/"+existing.result.ID).Scan(&first, &second); err != nil || first >= second {
 			t.Fatalf("outbox does not reflect commit-order admission: %d %d %v", first, second, err)
 		}
 		if _, err := other.Create(ctx, h.actor, "after-pause", req); !errors.Is(err, storage.ErrRestrictedUnavailable) {
@@ -305,7 +301,7 @@ func TestRestrictedIntakeSettingsAuthorizationAndAudit(t *testing.T) {
 	}
 	h.auth.denied.Store(false)
 	var auditable, events int
-	if err := h.admin.QueryRow(`SELECT (SELECT count(*) FROM storage.audit WHERE audit_action='storage.restricted_intake.paused.v1' AND audit_target='restricted-intake' AND audit_actor<>'unknown'),(SELECT count(*) FROM storage.outbox WHERE data->>'type'='storage.restricted_intake.paused.v1')`).Scan(&auditable, &events); err != nil || auditable != 1 || events != 1 {
+	if err := h.admin.QueryRow(`SELECT (SELECT count(*) FROM storage.audit WHERE audit_action='storage.restricted_intake.paused.v1' AND audit_target='restricted-intake' AND audit_actor<>'unknown'),(SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'='storage.restricted_intake.paused.v1')`).Scan(&auditable, &events); err != nil || auditable != 1 || events != 1 {
 		t.Fatalf("unexpected durable audit/outbox count: %d %d %v", auditable, events, err)
 	}
 	if _, err := h.admin.Exec(`DELETE FROM storage.restricted_intake WHERE singleton`); err != nil {
@@ -387,7 +383,7 @@ func TestRestrictedIntakeDatabaseRollsBackLegacyWriterAfterPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Rollback()
-	if _, err := lock.ExecContext(ctx, `LOCK TABLE storage.outbox IN SHARE MODE`); err != nil {
+	if _, err := lock.ExecContext(ctx, `LOCK TABLE storage.outbox_events IN SHARE MODE`); err != nil {
 		t.Fatal(err)
 	}
 	paused := make(chan error, 1)
@@ -395,7 +391,7 @@ func TestRestrictedIntakeDatabaseRollsBackLegacyWriterAfterPause(t *testing.T) {
 		_, err := h.s.ReplaceRestrictedIntake(ctx, h.actor, "pause", storage.RestrictedIntake{Paused: true})
 		paused <- err
 	}()
-	waitForRestrictedIntakeLock(t, ctx, h.admin, "INSERT INTO storage.outbox%")
+	waitForRestrictedIntakeLock(t, ctx, h.admin, `%INSERT INTO%outbox_events%`)
 	legacy := make(chan error, 1)
 	go func() {
 		legacy <- h.repo.Transaction(ctx, func(tx storage.Transaction) error {
@@ -407,7 +403,7 @@ func TestRestrictedIntakeDatabaseRollsBackLegacyWriterAfterPause(t *testing.T) {
 			return tx.SaveObject(storage.Object{ID: "legacy-blocked", ContentGroup: group.ID, Owner: h.actor, Protection: req.Protection, State: "pending"})
 		})
 	}()
-	waitForRestrictedIntakeLock(t, ctx, h.admin, "INSERT INTO storage.objects%")
+	waitForRestrictedIntakeLock(t, ctx, h.admin, "%INSERT INTO storage.objects%")
 	if err := lock.Commit(); err != nil {
 		t.Fatal(err)
 	}

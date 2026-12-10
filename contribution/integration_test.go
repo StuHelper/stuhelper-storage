@@ -14,6 +14,7 @@ import (
 	cp "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 	sp "github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"io"
 	"os"
@@ -188,11 +189,36 @@ type fixture struct {
 	bridge    *bridge
 	repo      *cp.Repository
 	db, admin *sql.DB
+	adminPool *pgxpool.Pool
 	policy    *policy
 	clock     *clock
 	cfg       contribution.Config
 	ctx       context.Context
 	provider  *provider
+}
+
+func (h *fixture) reapplyContributionMigration(t *testing.T) {
+	t.Helper()
+	_, err := h.admin.Exec(`DROP TABLE IF EXISTS contribution.goose_db_version, contribution.schema_migration_checksums`)
+	must(t, err)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
+}
+
+func openTestPool(t *testing.T, dsn, database, role string) *pgxpool.Pool {
+	t.Helper()
+	cfg, e := pgxpool.ParseConfig(dsn)
+	must(t, e)
+	if database != "" {
+		cfg.ConnConfig.Database = database
+	}
+	if role != "" {
+		cfg.ConnConfig.User = role
+	}
+	cfg.MaxConns = 12
+	pool, e := pgxpool.NewWithConfig(context.Background(), cfg)
+	must(t, e)
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 func must(t *testing.T, e error) {
@@ -239,41 +265,47 @@ func newFixture(t *testing.T) *fixture {
 	})
 	admin := openTestDB(t, dsn, name, "")
 	t.Cleanup(func() { _ = admin.Close() })
-	_, e = admin.Exec(cp.Schema + sp.Schema + `CREATE SCHEMA billing; REVOKE ALL ON SCHEMA billing FROM PUBLIC; CREATE TABLE billing.private(id int);`)
+	adminPool := openTestPool(t, dsn, name, "")
+	must(t, cp.Migrate(context.Background(), adminPool))
+	must(t, sp.Migrate(context.Background(), adminPool))
+	_, e = admin.Exec(`CREATE SCHEMA billing; REVOKE ALL ON SCHEMA billing FROM PUBLIC; CREATE TABLE billing.private(id int);`)
 	must(t, e)
 	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %[2]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
  GRANT USAGE ON SCHEMA contribution TO %[1]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA contribution TO %[1]s;
  REVOKE UPDATE,DELETE,TRUNCATE ON contribution.audit,contribution.policy_revisions FROM %[1]s; REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON contribution.audit_retention FROM %[1]s;
  GRANT USAGE ON SCHEMA storage TO %[2]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %[2]s;
+ GRANT USAGE ON ALL SEQUENCES IN SCHEMA storage TO %[2]s;
  REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit,storage.custody_term_policy_revisions,storage.fallback_alert_revisions,storage.transfer_policy_revisions FROM %[2]s;
  REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM %[2]s;
  REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %[2]s;
+ REVOKE DELETE,TRUNCATE ON storage.outbox_events,storage.inbox_revisions FROM %[2]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON storage.inbox_receipts FROM %[2]s;
+ GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO %[2]s;
  REVOKE ALL ON SCHEMA public FROM PUBLIC;`, role, storageRole))
 	must(t, e)
 	db := openTestDB(t, dsn, name, role)
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(12)
-	sd := openTestDB(t, dsn, name, storageRole)
-	t.Cleanup(func() { _ = sd.Close() })
-	sd.SetMaxOpenConns(12)
+	pool := openTestPool(t, dsn, name, role)
+	storagePool := openTestPool(t, dsn, name, storageRole)
 	c := &clock{t: time.Now().UTC()}
 	p := &provider{
 		files: map[string][]byte{}, writes: map[string]int{}, now: c.Now,
 		quota: storage.ProviderQuotaSample{TotalBytes: 2 << 20, UsedBytes: 1 << 20},
 	}
-	sr := &sp.Repository{DB: sd}
+	sr := &sp.Repository{Pool: storagePool}
 	must(t, sr.CheckRuntime(context.Background()))
 	st, e := storage.New(sr, storagePolicy{}, p, p, storage.Config{Clock: c.Now, MaxObjectSize: 1 << 20, TemporaryDirectory: t.TempDir(), ParallelTransfers: 2, Lease: time.Minute, VerificationAge: time.Hour, MaxAttempts: 3})
 	must(t, e)
 	t.Cleanup(func() { must(t, st.Close(context.Background())) })
 	a := &policy{denied: map[string]bool{}}
-	repo := &cp.Repository{DB: db}
+	repo := &cp.Repository{Pool: pool}
 	must(t, repo.CheckRuntime(context.Background()))
 	cfg := contribution.Config{Policy: contribution.Policy{Terms: contribution.Terms{Version: "fixture-v1", Digest: strings.Repeat("a", 64), URL: "https://fixture.invalid/terms"}, Adapters: []string{"fixture"}, MinBytes: 1, MaxBytes: 1 << 20, MinTermSeconds: 60, MaxTermSeconds: 86400, ExitTargetSeconds: 3600, MaxPerOwner: 10, ObservationMaxAgeSeconds: 120}, Actor: system, Clock: c.Now, OperationTimeout: 5 * time.Second, Lease: time.Minute, RefreshInterval: time.Minute, MaxAttempts: 3, MaxContributions: 100}
 	b := &bridge{Service: st}
 	s, e := contribution.New(repo, a, b, cfg)
 	must(t, e)
-	return &fixture{s, st, b, repo, db, admin, a, c, cfg, context.Background(), p}
+	return &fixture{s, st, b, repo, db, admin, adminPool, a, c, cfg, context.Background(), p}
 }
 func (h *fixture) request(t *testing.T, id string) contribution.CreateRequest {
 	t.Helper()

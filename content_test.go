@@ -299,7 +299,7 @@ func TestSharedContentReplayScopePolicyAndMigration(t *testing.T) {
 	if e := h.db.QueryRow(`SELECT count(*) FROM storage.content_groups WHERE active`).Scan(&count); e != nil || count != 3 {
 		t.Fatalf("scope/policy groups %d %v", count, e)
 	}
-	if _, e := h.admin.Exec(postgres.Schema); e != nil {
+	if e := postgres.Migrate(h.ctx, h.adminPool); e != nil {
 		t.Fatal(e)
 	}
 	if e := h.repo.CheckRuntime(h.ctx); e != nil {

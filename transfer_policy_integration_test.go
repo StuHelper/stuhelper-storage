@@ -3,7 +3,6 @@ package storage_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -24,14 +23,10 @@ func TestSharedCloudAccountTransferPolicy(t *testing.T) {
 	if err := h.db.QueryRow("SELECT current_database()").Scan(&name); err != nil {
 		t.Fatal(err)
 	}
-	workerDB, err := sql.Open("pgx", os.Getenv("STUHELPER_STORAGE_TEST_DSN")+" dbname="+name+" user=storage_test_runtime")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { workerDB.Close() })
+	workerPool := openStorageTestPool(t, os.Getenv("STUHELPER_STORAGE_TEST_DSN"), name, "storage_test_runtime")
 	workerConfig := h.cfg
 	workerConfig.TemporaryDirectory = t.TempDir()
-	worker, err := storage.New(&postgres.Repository{DB: workerDB}, h.auth, h.provider, h.provider, workerConfig)
+	worker, err := storage.New(&postgres.Repository{Pool: workerPool}, h.auth, h.provider, h.provider, workerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +98,7 @@ func TestSharedCloudAccountTransferPolicy(t *testing.T) {
 
 	var revisions, events, audits int
 	err = h.db.QueryRow(`SELECT (SELECT count(*) FROM storage.transfer_policy_revisions),
-		(SELECT count(*) FROM storage.outbox WHERE data->>'type'='storage.transfer_policy.updated.v1'),
+		(SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'='storage.transfer_policy.updated.v1'),
 		(SELECT count(*) FROM storage.audit WHERE data#>>'{event,type}'='storage.transfer_policy.updated.v1')`).Scan(&revisions, &events, &audits)
 	if err != nil || revisions != 1 || events != 1 || audits != 1 {
 		t.Fatalf("policy publication was not atomic: %d %d %d, %v", revisions, events, audits, err)

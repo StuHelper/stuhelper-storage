@@ -236,7 +236,7 @@ func TestAdmissionSubjectCatalogValidationConcurrencyAndRollback(t *testing.T) {
 	}
 	before := decodeAdmissionCatalogResult[namedAdmissionPolicy](t, admissionCatalogRequest(handler, http.MethodGet, namedAdmissionPolicyPath, "", nil))
 
-	const rejectedEventConstraint = `ALTER TABLE storage.outbox ADD CONSTRAINT synthetic_catalog_rollback CHECK (data->>'type' <> 'storage.contribution_admission.updated.v1') NOT VALID`
+	const rejectedEventConstraint = `ALTER TABLE storage.outbox_events ADD CONSTRAINT synthetic_catalog_rollback CHECK (payload->>'type' <> 'storage.contribution_admission.updated.v1') NOT VALID`
 	if _, err := h.admin.Exec(rejectedEventConstraint); err != nil {
 		t.Fatal(err)
 	}
@@ -268,14 +268,14 @@ func TestAdmissionSubjectCatalogValidationConcurrencyAndRollback(t *testing.T) {
 	}
 	for _, query := range []string{
 		`SELECT count(*) FROM storage.audit WHERE audit_action='storage.instance.admissions_changed.v1'`,
-		`SELECT count(*) FROM storage.outbox WHERE data->>'type'='storage.instance.admissions_changed.v1'`,
+		`SELECT count(*) FROM storage.outbox_events WHERE payload->>'type'='storage.instance.admissions_changed.v1'`,
 	} {
 		var instances int
 		if err := h.db.QueryRow(query).Scan(&instances); err != nil || instances != 0 {
 			t.Fatalf("failed write left downstream changes, count=%d: %v", instances, err)
 		}
 	}
-	if _, err := h.admin.Exec(`ALTER TABLE storage.outbox DROP CONSTRAINT synthetic_catalog_rollback`); err != nil {
+	if _, err := h.admin.Exec(`ALTER TABLE storage.outbox_events DROP CONSTRAINT synthetic_catalog_rollback`); err != nil {
 		t.Fatal(err)
 	}
 	retried := decodeAdmissionCatalogResult[namedAdmissionPolicy](t, admissionCatalogRequest(handler, http.MethodPut, namedAdmissionPolicyPath, "failed-then-retried", body))

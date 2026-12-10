@@ -14,6 +14,7 @@ import (
 	mp "github.com/StuHelper/stuhelper-storage/media/postgres"
 	sp "github.com/StuHelper/stuhelper-storage/postgres"
 	"github.com/StuHelper/stuhelper-storage/storagetest"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"io"
 	"os"
@@ -146,11 +147,42 @@ type fixture struct {
 	store     *storage.Service
 	repo      *mp.Repository
 	db, admin *sql.DB
+	adminPool *pgxpool.Pool
+	mediaPool *pgxpool.Pool
+	dsn       string
+	dbName    string
+	mediaRole string
 	provider  *provider
 	policy    *policy
 	clock     *clock
 	cfg       media.Config
 	ctx       context.Context
+}
+
+func (h *fixture) reapplyMediaMigration(t *testing.T) {
+	t.Helper()
+	_, err := h.admin.Exec(`DROP TABLE IF EXISTS media.goose_db_version, media.schema_migration_checksums`)
+	must(t, err)
+	must(t, mp.Migrate(h.ctx, h.adminPool))
+}
+
+func openMediaTestPool(t *testing.T, dsn, database, role string, maxConns int32) *pgxpool.Pool {
+	t.Helper()
+	cfg, e := pgxpool.ParseConfig(dsn)
+	must(t, e)
+	if database != "" {
+		cfg.ConnConfig.Database = database
+	}
+	if role != "" {
+		cfg.ConnConfig.User = role
+	}
+	if maxConns > 0 {
+		cfg.MaxConns = maxConns
+	}
+	pool, e := pgxpool.NewWithConfig(context.Background(), cfg)
+	must(t, e)
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -181,15 +213,24 @@ func newFixture(t *testing.T) *fixture {
 	admin, e := sql.Open("pgx", dsn+" dbname="+name)
 	must(t, e)
 	t.Cleanup(func() { _ = admin.Close() })
-	_, e = admin.Exec(mp.Schema + sp.Schema)
-	must(t, e)
+	adminPool := openMediaTestPool(t, dsn, name, "", 4)
+	must(t, mp.Migrate(context.Background(), adminPool))
+	must(t, sp.Migrate(context.Background(), adminPool))
 	_, e = admin.Exec(fmt.Sprintf(`CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE %[2]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
  GRANT USAGE ON SCHEMA media TO %[1]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO %[1]s;
+ GRANT USAGE ON ALL SEQUENCES IN SCHEMA media TO %[1]s;
  REVOKE UPDATE,DELETE,TRUNCATE ON media.audit,media.operational_policy_revisions,media.lifecycle_policy_revisions,media.upload_purpose_policy_revisions FROM %[1]s;
+ REVOKE DELETE,TRUNCATE ON media.outbox_events,media.inbox_revisions FROM %[1]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON media.inbox_receipts FROM %[1]s;
+ GRANT EXECUTE ON FUNCTION media.prune_delivered_outbox(timestamptz, integer) TO %[1]s;
  GRANT USAGE ON SCHEMA storage TO %[2]s; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA storage TO %[2]s;
+ GRANT USAGE ON ALL SEQUENCES IN SCHEMA storage TO %[2]s;
  REVOKE UPDATE,DELETE,TRUNCATE ON storage.audit,storage.custody_term_policy_revisions,storage.fallback_alert_revisions,storage.transfer_policy_revisions FROM %[2]s;
  REVOKE INSERT,DELETE,TRUNCATE ON storage.restricted_intake FROM %[2]s;
  REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON storage.audit_retention FROM %[2]s;
+ REVOKE DELETE,TRUNCATE ON storage.outbox_events,storage.inbox_revisions FROM %[2]s;
+ REVOKE UPDATE,DELETE,TRUNCATE ON storage.inbox_receipts FROM %[2]s;
+ GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO %[2]s;
  REVOKE ALL ON SCHEMA public FROM PUBLIC;`, mediaRole, storageRole))
 	must(t, e)
 	_, e = admin.Exec("REVOKE ALL ON media.retention_holds FROM " + mediaRole + "; GRANT SELECT(kind,object_id,until_at) ON media.retention_holds TO " + mediaRole + "; GRANT EXECUTE ON FUNCTION media.prune_terminal_metadata(integer) TO " + mediaRole + "")
@@ -198,26 +239,24 @@ func newFixture(t *testing.T) *fixture {
 	must(t, e)
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(12)
-	storageDB, e := sql.Open("pgx", dsn+" dbname="+name+" user="+storageRole)
-	must(t, e)
-	t.Cleanup(func() { _ = storageDB.Close() })
-	storageDB.SetMaxOpenConns(12)
+	mediaPool := openMediaTestPool(t, dsn, name, mediaRole, 12)
+	storagePool := openMediaTestPool(t, dsn, name, storageRole, 12)
 	c := &clock{t: time.Now().UTC()}
 	p := &provider{files: map[string][]byte{}, writes: map[string]int{}}
-	sr := &sp.Repository{DB: storageDB}
+	sr := &sp.Repository{Pool: storagePool}
 	must(t, sr.CheckRuntime(context.Background()))
 	p.clock = c
 	st, e := storage.New(sr, storagePolicy{}, p, p, storage.Config{Clock: c.Now, MaxObjectSize: 1 << 20, TemporaryDirectory: t.TempDir(), ParallelTransfers: 4, Lease: time.Minute, VerificationAge: time.Hour, MaxAttempts: 3})
 	must(t, e)
 	t.Cleanup(func() { _ = st.Close(context.Background()) })
 	a := &policy{denied: map[string]bool{}}
-	repo := &mp.Repository{DB: db}
+	repo := &mp.Repository{Pool: mediaPool}
 	must(t, repo.CheckRuntime(context.Background()))
 	cfg := media.Config{Profiles: map[string]media.Profile{"documents": {Module: "fixture", Quarantine: media.Protection{Class: "quarantine", Scope: "school"}, Published: media.Protection{Class: "public", Scope: "school", Public: true}, AllowedTypes: []string{"text/plain", "application/pdf"}, MaxSize: 1 << 20}}, Actor: system, Clock: c.Now, UploadTTL: 15 * time.Minute, UnreferencedTTL: time.Hour, OperationTimeout: time.Minute, ParallelTransfers: 4, MaxOpenUploads: 10, MaxFilesPerOwner: 100, MaxVersions: 10, MaxReferences: 10, MaxAttempts: 3}
 	s, e := media.New(repo, a, st, cfg)
 	must(t, e)
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
-	h := &fixture{s, st, repo, db, admin, p, a, c, cfg, context.Background()}
+	h := &fixture{s, st, repo, db, admin, adminPool, mediaPool, dsn, name, mediaRole, p, a, c, cfg, context.Background()}
 	for n := 0; n < 3; n++ {
 		id := fmt.Sprintf("account-%d", n)
 		admissions := []storage.Admission{{Class: "public", Scope: "school", Plaintext: true, ExpiresAt: c.Now().Add(48 * time.Hour)}}
@@ -535,7 +574,7 @@ func TestRecoveryDoesNotDuplicateContentOrPublishFromStaleConsent(t *testing.T) 
 
 func TestDatabaseIsolationAtomicAuditAndDeleteWithReferences(t *testing.T) {
 	h := newFixture(t)
-	if e := (&mp.Repository{DB: h.admin}).CheckRuntime(h.ctx); !errors.Is(e, media.ErrDenied) {
+	if e := (&mp.Repository{Pool: h.adminPool}).CheckRuntime(h.ctx); !errors.Is(e, media.ErrDenied) {
 		t.Fatal(e)
 	}
 	if _, e := h.db.Exec(`SELECT * FROM storage.objects`); e == nil {
@@ -552,7 +591,7 @@ func TestDatabaseIsolationAtomicAuditAndDeleteWithReferences(t *testing.T) {
 		t.Fatal("deleted referenced file", e)
 	}
 	var audit, events int
-	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.outbox)`).Scan(&audit, &events))
+	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.outbox_events)`).Scan(&audit, &events))
 	if audit == 0 || audit != events {
 		t.Fatal("audit and outbox diverged")
 	}
@@ -820,7 +859,7 @@ func TestCleanupBackoffAndBlockedEvidence(t *testing.T) {
 		t.Fatal(st.State, st.ErrorCode)
 	}
 	var count int
-	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox WHERE data->>'type'='media.job.blocked.v1'").Scan(&count))
+	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.job.blocked.v1'").Scan(&count))
 	if count != 1 {
 		t.Fatal(count)
 	}
@@ -946,13 +985,17 @@ func TestOutboxMigrationAndCommitNotification(t *testing.T) {
 	must(t, emit("later", 2, false))
 	must(t, wait(time.Second))
 	must(t, emit("earlier", 1, false))
-	// Simulate the pre-sequence table, then run the real migration twice.
-	_, e = h.admin.Exec("ALTER TABLE media.outbox DROP COLUMN seq")
+	// Simulate the legacy pre-outbox_events table without seq, then run the real migration twice.
+	_, e = h.admin.Exec(`
+CREATE TABLE media.outbox (id text PRIMARY KEY, data jsonb NOT NULL, delivered boolean NOT NULL DEFAULT false);
+INSERT INTO media.outbox(id, data, delivered)
+SELECT payload->>'id', payload, (status = 'delivered') FROM media.outbox_events;
+DROP TABLE media.outbox_events;`)
 	must(t, e)
-	for i := 0; i < 2; i++ {
-		_, e = h.admin.Exec(mp.Schema)
-		must(t, e)
-	}
+	h.reapplyMediaMigration(t)
+	must(t, mp.Migrate(h.ctx, h.adminPool))
+	_, e = h.admin.Exec("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA media TO " + h.mediaRole)
+	must(t, e)
 	must(t, emit("newest", 3, false))
 	rows, e := h.repo.PendingEvents(h.ctx, 10)
 	must(t, e)
@@ -1033,10 +1076,8 @@ func TestDeletedFileRetiresAfterAllVersionsClean(t *testing.T) {
 	// Backfill the tombstone of a file cleaned with the old schema.
 	_, e = h.admin.Exec(`UPDATE media.files SET data=(data-'retired')||'{"deleting":true}'::jsonb WHERE id=$1`, f.ID)
 	must(t, e)
-	for i := 0; i < 2; i++ {
-		_, e = h.admin.Exec(mp.Schema)
-		must(t, e)
-	}
+	h.reapplyMediaMigration(t)
+	must(t, mp.Migrate(h.ctx, h.adminPool))
 	f, e = h.s.GetFile(h.ctx, user, f.ID)
 	must(t, e)
 	if f.Deleting || !f.Retired {
@@ -1110,7 +1151,7 @@ func TestReviewAuditAndFileEnableEvent(t *testing.T) {
 	must(t, e)
 	f, e = h.s.SetFileState(h.ctx, user, f.ID, "on", f.Revision, false)
 	must(t, e)
-	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox WHERE data->>'type'='media.files.enable.v1' AND data->>'subject'=$1", f.ID).Scan(&count))
+	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.files.enable.v1' AND payload->>'subject'=$1", f.ID).Scan(&count))
 	if f.Disabled || count != 1 {
 		t.Fatal(f.Disabled, count)
 	}
@@ -1135,9 +1176,9 @@ func TestReplayExpiryAndReleasedHistory(t *testing.T) {
 	newly, e := h.s.GetReference(h.ctx, user, b.ID)
 	must(t, e)
 	var events int
-	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox WHERE data->>'type'='media.reference.released.v1'").Scan(&events))
+	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.reference.released.v1'").Scan(&events))
 	var forced int
-	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox WHERE data->>'type'='media.reference.released.v1' AND data->'data'->>'reference_id'=$1 AND data->'data'->>'file_id'=$2 AND data->'data'->>'resource_id'=$3 AND data->'data'->>'module'=$4", b.ID, v.FileID, b.ResourceID, b.Module).Scan(&forced))
+	must(t, h.db.QueryRow("SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.reference.released.v1' AND payload->'data'->>'reference_id'=$1 AND payload->'data'->>'file_id'=$2 AND payload->'data'->>'resource_id'=$3 AND payload->'data'->>'module'=$4", b.ID, v.FileID, b.ResourceID, b.Module).Scan(&forced))
 	if forced != 1 {
 		t.Fatal(forced)
 	}
@@ -1212,14 +1253,15 @@ func TestReusePlanStartsWithOwner(t *testing.T) {
 	_, e = h.admin.Exec("ANALYZE media.files; ANALYZE media.versions")
 	must(t, e)
 	// Exercise the exact repository statement so the test tracks its predicates.
-	h.db.SetMaxOpenConns(1)
-	must(t, h.repo.Transaction(h.ctx, func(tx media.Transaction) error {
+	oneConnPool := openMediaTestPool(t, h.dsn, h.dbName, h.mediaRole, 1)
+	oneConnRepo := &mp.Repository{Pool: oneConnPool}
+	must(t, oneConnRepo.Transaction(h.ctx, func(tx media.Transaction) error {
 		_, e := tx.ReuseCandidates(user, request([]byte("common textbook")))
 		return e
 	}))
 	var query string
-	must(t, h.db.QueryRow("SELECT statement FROM pg_prepared_statements WHERE statement LIKE 'SELECT f.data, v.data FROM media.versions v JOIN media.files f%' AND statement LIKE '%LIMIT 10'").Scan(&query))
-	rows, e := h.db.Query("EXPLAIN (ANALYZE,BUFFERS,COSTS OFF) "+query, owner, "documents", v.SHA256, v.Size, v.ContentType)
+	must(t, oneConnPool.QueryRow(h.ctx, "SELECT statement FROM pg_prepared_statements WHERE statement LIKE '%FROM media.versions v%' AND statement LIKE '%LIMIT 10%'").Scan(&query))
+	rows, e := oneConnPool.Query(h.ctx, "EXPLAIN (ANALYZE,BUFFERS,COSTS OFF) "+query, owner, "documents", v.SHA256, v.Size, v.ContentType)
 	must(t, e)
 	defer rows.Close()
 	var plan strings.Builder
@@ -1436,7 +1478,7 @@ func TestVersionRejectionReasonCleanupAndPendingApprovalRetention(t *testing.T) 
 	}
 
 	var rejectedEvents int
-	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox WHERE data->>'type'='media.version.rejected.v1' AND data->>'subject'=$1`, submitted.ID).Scan(&rejectedEvents))
+	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox_events WHERE payload->>'type'='media.version.rejected.v1' AND payload->>'subject'=$1`, submitted.ID).Scan(&rejectedEvents))
 	if rejectedEvents != 1 {
 		t.Fatalf("expected 1 media.version.rejected.v1 event, got %d", rejectedEvents)
 	}
@@ -1767,7 +1809,7 @@ func TestOperationsBacklogBlockedRetryBoundedPruneAndReadiness(t *testing.T) {
 		must(t, h.repo.AcknowledgeEvent(h.ctx, ev.ID))
 	}
 	var beforeAudit, beforeOutbox int
-	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.outbox WHERE NOT delivered)`).Scan(&beforeAudit, &beforeOutbox))
+	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.outbox_events WHERE status<>'delivered')`).Scan(&beforeAudit, &beforeOutbox))
 
 	h.clock.Add(2 * time.Hour)
 	early, e := h.s.Prune(h.ctx, 1)
@@ -1798,7 +1840,7 @@ func TestOperationsBacklogBlockedRetryBoundedPruneAndReadiness(t *testing.T) {
 	}
 
 	var afterAudit, remainingFreshReplays, remainingUndelivered int
-	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.replays),(SELECT count(*) FROM media.outbox WHERE NOT delivered)`).Scan(&afterAudit, &remainingFreshReplays, &remainingUndelivered))
+	must(t, h.db.QueryRow(`SELECT (SELECT count(*) FROM media.audit),(SELECT count(*) FROM media.replays),(SELECT count(*) FROM media.outbox_events WHERE status<>'delivered')`).Scan(&afterAudit, &remainingFreshReplays, &remainingUndelivered))
 	if afterAudit < beforeAudit || remainingFreshReplays != 2 || remainingUndelivered < beforeOutbox {
 		t.Fatalf("prune touched audit, fresh replay, or undelivered outbox: audit=%d/%d replays=%d undelivered=%d/%d", afterAudit, beforeAudit, remainingFreshReplays, remainingUndelivered, beforeOutbox)
 	}

@@ -1,7 +1,6 @@
 package contribution_test
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	contribution "github.com/StuHelper/stuhelper-storage/contribution"
@@ -36,10 +35,9 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON contribution.audit_retention FROM %s;
 			_, _ = h.admin.Exec(`DROP OWNED BY ` + role)
 			_, _ = h.admin.Exec(`DROP ROLE IF EXISTS ` + role)
 		})
-		db, e := sql.Open("pgx", dsn+" dbname="+dbName+" user="+role)
-		must(t, e)
-		defer db.Close()
-		return (&cp.Repository{DB: db}).CheckRuntime(h.ctx)
+		pool := openTestPool(t, dsn, dbName, role)
+		defer pool.Close()
+		return (&cp.Repository{Pool: pool}).CheckRuntime(h.ctx)
 	}
 
 	if e := checkRole("write_epoch", `GRANT UPDATE ON contribution.audit_retention TO %s;`); !errors.Is(e, contribution.ErrDenied) {
@@ -86,10 +84,8 @@ func TestHistoricalOutboxPreservesDeliveryStateAndOrder(t *testing.T) {
 		_, err := h.admin.Exec(`INSERT INTO contribution.outbox(id,data,delivered) VALUES ($1,$2,$3)`, fmt.Sprint(rev), raw, rev == 2)
 		must(t, err)
 	}
-	for range 2 {
-		_, err := h.admin.Exec(cp.Schema)
-		must(t, err)
-	}
+	h.reapplyContributionMigration(t)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
 	var order, delivered string
 	must(t, h.admin.QueryRow(`SELECT string_agg(id,',' ORDER BY seq),string_agg(delivered::text,',' ORDER BY seq)
         FROM contribution.outbox WHERE subject='legacy'`).Scan(&order, &delivered))

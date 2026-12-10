@@ -3,82 +3,202 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
-	contribution "github.com/StuHelper/stuhelper-storage/contribution"
-	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
+	"github.com/StuHelper/stuhelper-storage/contribution/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed schema.sql
-var Schema string
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Migrate applies the embedded goose migrations for the contribution schema.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "contribution",
+		FS:     migrationsFS,
+		Dir:    "migrations",
+	})
+}
 
 type Repository struct {
-	DB *sql.DB
+	Pool *pgxpool.Pool
+}
+
+// Migrate applies the embedded goose migrations for the contribution schema using r.Pool.
+func (r *Repository) Migrate(ctx context.Context) error {
+	return Migrate(ctx, r.Pool)
 }
 
 type transaction struct {
-	tx  *sql.Tx
+	tx  pgx.Tx
+	q   *db.Queries
 	ctx context.Context
 }
 
+func ts(v time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: v.UTC(), Valid: true}
+}
+
+func decodeOne[T any](raw []byte) (T, error) {
+	var v T
+	if json.Unmarshal(raw, &v) != nil {
+		return v, contribution.ErrUnavailable
+	}
+	return v, nil
+}
+
+func decodeMany[T any](rows [][]byte) ([]T, error) {
+	out := make([]T, 0, len(rows))
+	for _, raw := range rows {
+		item, err := decodeOne[T](raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func marshalJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, contribution.ErrInput
+	}
+	return b, nil
+}
+
 func (t *transaction) Record(id string) (contribution.Record, error) {
-	return read[contribution.Record](t, `SELECT data FROM contribution.contributions WHERE id=$1 FOR UPDATE`, id)
+	raw, err := t.q.GetContributionForUpdate(t.ctx, id)
+	if err != nil {
+		return contribution.Record{}, safe(err)
+	}
+	return decodeOne[contribution.Record](raw)
 }
 
 // Sweep revisits busy rows in the next pass without blocking receipt cleanup.
 func (t *transaction) TrySweepRecord(id string) (contribution.Record, error) {
-	return read[contribution.Record](t, `SELECT data FROM contribution.contributions WHERE id=$1 FOR UPDATE SKIP LOCKED`, id)
+	raw, err := t.q.TrySweepContribution(t.ctx, id)
+	if err != nil {
+		return contribution.Record{}, safe(err)
+	}
+	return decodeOne[contribution.Record](raw)
 }
+
 func (t *transaction) SaveRecord(r contribution.Record) error {
-	return t.save(`INSERT INTO contribution.contributions(id,owner_key,instance_id,data) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, r, r.View.ID, contribution.OwnerDomain(r.Owner), r.InstanceID)
+	b, err := marshalJSON(r)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveContribution(t.ctx, db.SaveContributionParams{
+		ID:         r.View.ID,
+		OwnerKey:   contribution.OwnerDomain(r.Owner),
+		InstanceID: r.InstanceID,
+		Data:       b,
+	}))
 }
+
 func (t *transaction) List(p contribution.Principal, n int, after string) ([]contribution.Record, error) {
-	return list[contribution.Record](t, `SELECT data FROM contribution.contributions WHERE owner_key=$1 AND id>$2 ORDER BY id LIMIT $3`, contribution.OwnerDomain(p), after, n)
-}
-func (t *transaction) Scan(n int, after string) ([]contribution.Record, error) {
-	return list[contribution.Record](t, `SELECT data FROM contribution.contributions WHERE id>$1 ORDER BY id LIMIT $2`, after, n)
-}
-func (t *transaction) ScanFiltered(n int, after, state, adapter string) ([]contribution.Record, error) {
-	return list[contribution.Record](t, `SELECT data FROM contribution.contributions WHERE id>$1 AND ($2='' OR data->'View'->>'state'=$2) AND ($3='' OR data->'View'->>'adapter'=$3) ORDER BY id LIMIT $4`, after, state, adapter, n)
-}
-func (t *transaction) BoundInstances(p contribution.Principal, ids []string) (map[string]bool, error) {
-	out := make(map[string]bool)
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT instance_id FROM contribution.contributions WHERE owner_key=$1 AND instance_id=ANY($2::text[])`, contribution.OwnerDomain(p), ids)
+	rows, err := t.q.ListContributionsByOwner(t.ctx, db.ListContributionsByOwnerParams{
+		OwnerKey: contribution.OwnerDomain(p),
+		ID:       after,
+		Limit:    int32(n),
+	})
 	if err != nil {
 		return nil, safe(err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			return nil, safe(err)
-		}
+	return decodeMany[contribution.Record](rows)
+}
+
+func (t *transaction) Scan(n int, after string) ([]contribution.Record, error) {
+	rows, err := t.q.ScanContributions(t.ctx, db.ScanContributionsParams{ID: after, Limit: int32(n)})
+	if err != nil {
+		return nil, safe(err)
+	}
+	return decodeMany[contribution.Record](rows)
+}
+
+func (t *transaction) ScanFiltered(n int, after, state, adapter string) ([]contribution.Record, error) {
+	rows, err := t.q.ScanContributionsFiltered(t.ctx, db.ScanContributionsFilteredParams{
+		ID:      after,
+		Column2: state,
+		Column3: adapter,
+		Limit:   int32(n),
+	})
+	if err != nil {
+		return nil, safe(err)
+	}
+	return decodeMany[contribution.Record](rows)
+}
+
+func (t *transaction) BoundInstances(p contribution.Principal, ids []string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	items, err := t.q.ListBoundInstances(t.ctx, db.ListBoundInstancesParams{
+		OwnerKey: contribution.OwnerDomain(p),
+		Column2:  ids,
+	})
+	if err != nil {
+		return nil, safe(err)
+	}
+	for _, id := range items {
 		out[id] = true
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
+
 func (t *transaction) Counts(p contribution.Principal) (total, owned int, err error) {
-	err = t.tx.QueryRowContext(t.ctx, `SELECT count(*) FILTER(WHERE COALESCE(data->'View'->>'state','')<>'exited'),count(*) FILTER(WHERE owner_key=$1 AND COALESCE(data->'View'->>'state','')<>'exited') FROM contribution.contributions`, contribution.OwnerDomain(p)).Scan(&total, &owned)
-	return total, owned, safe(err)
+	row, err := t.q.GetContributionCounts(t.ctx, contribution.OwnerDomain(p))
+	return int(row.TotalCount), int(row.OwnedCount), safe(err)
 }
+
 func (t *transaction) OwnerActivations(p contribution.Principal, since time.Time) (int, error) {
-	var count int
-	err := t.tx.QueryRowContext(t.ctx, `SELECT COALESCE(sum((SELECT count(*) FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(data->'Activations')='array' THEN data->'Activations' ELSE '[]'::jsonb END) ts WHERE ts::timestamptz>$2)),0) FROM contribution.contributions WHERE owner_key=$1`, contribution.OwnerDomain(p), since).Scan(&count)
-	return count, safe(err)
+	rows, err := t.q.ListOwnerContributionData(t.ctx, contribution.OwnerDomain(p))
+	if err != nil {
+		return 0, safe(err)
+	}
+	count := 0
+	for _, raw := range rows {
+		var envelope struct {
+			Activations []time.Time `json:"Activations"`
+		}
+		if json.Unmarshal(raw, &envelope) != nil {
+			return 0, contribution.ErrUnavailable
+		}
+		for _, at := range envelope.Activations {
+			if at.After(since) {
+				count++
+			}
+		}
+	}
+	return count, nil
 }
+
 func (t *transaction) Job(id string) (contribution.Job, error) {
-	return read[contribution.Job](t, `SELECT data FROM contribution.jobs WHERE id=$1 FOR UPDATE`, id)
+	raw, err := t.q.GetJobForUpdate(t.ctx, id)
+	if err != nil {
+		return contribution.Job{}, safe(err)
+	}
+	return decodeOne[contribution.Job](raw)
 }
+
 func (t *transaction) JobsByIDs(ids []string) (map[string]contribution.Job, error) {
 	out := map[string]contribution.Job{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	items, err := list[contribution.Job](t, `SELECT data FROM contribution.jobs WHERE id=ANY($1::text[])`, ids)
+	rows, err := t.q.ListJobsByIDs(t.ctx, ids)
+	if err != nil {
+		return nil, safe(err)
+	}
+	items, err := decodeMany[contribution.Job](rows)
 	if err != nil {
 		return nil, err
 	}
@@ -87,27 +207,51 @@ func (t *transaction) JobsByIDs(ids []string) (map[string]contribution.Job, erro
 	}
 	return out, nil
 }
+
 func (t *transaction) SaveJob(j contribution.Job) error {
-	return t.save(`INSERT INTO contribution.jobs(id,state,available_at,lease_until,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET state=excluded.state,available_at=excluded.available_at,lease_until=excluded.lease_until,data=excluded.data`, j, j.ID, j.State, j.AvailableAt, j.LeaseUntil)
-}
-func (t *transaction) Replay(key string) (contribution.Replay, error) {
-	return read[contribution.Replay](t, `SELECT data FROM contribution.replays WHERE key=$1`, key)
-}
-func (t *transaction) SaveReplay(r contribution.Replay) error {
-	return t.save(`INSERT INTO contribution.replays(key,expires_at,data) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at,data=excluded.data`, r, r.Key, r.ExpiresAt)
-}
-func (t *transaction) PruneReplaysCount(now time.Time, n int) (int, error) {
-	res, e := t.tx.ExecContext(t.ctx, `DELETE FROM contribution.replays WHERE key IN (SELECT key FROM contribution.replays WHERE expires_at<=$1 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, now, n)
-	if e != nil {
-		return 0, safe(e)
+	b, err := marshalJSON(j)
+	if err != nil {
+		return err
 	}
-	c, e := res.RowsAffected()
+	return safe(t.q.SaveJob(t.ctx, db.SaveJobParams{
+		ID:          j.ID,
+		State:       j.State,
+		AvailableAt: ts(j.AvailableAt),
+		LeaseUntil:  ts(j.LeaseUntil),
+		Data:        b,
+	}))
+}
+
+func (t *transaction) Replay(key string) (contribution.Replay, error) {
+	raw, err := t.q.GetReplay(t.ctx, key)
+	if err != nil {
+		return contribution.Replay{}, safe(err)
+	}
+	return decodeOne[contribution.Replay](raw)
+}
+
+func (t *transaction) SaveReplay(r contribution.Replay) error {
+	b, err := marshalJSON(r)
+	if err != nil {
+		return err
+	}
+	return safe(t.q.SaveReplay(t.ctx, db.SaveReplayParams{
+		Key:       r.Key,
+		ExpiresAt: ts(r.ExpiresAt),
+		Data:      b,
+	}))
+}
+
+func (t *transaction) PruneReplaysCount(now time.Time, n int) (int, error) {
+	c, e := t.q.PruneReplays(t.ctx, db.PruneReplaysParams{ExpiresAt: ts(now), Limit: int32(n)})
 	return int(c), safe(e)
 }
+
 func (t *transaction) PruneReplays(now time.Time, n int) error {
 	_, e := t.PruneReplaysCount(now, n)
 	return e
 }
+
 func (t *transaction) Audit(a contribution.AuditEntry) error {
 	result := a.Result
 	if result == "" {
@@ -117,18 +261,32 @@ func (t *transaction) Audit(a contribution.AuditEntry) error {
 	if target == "" {
 		target = "unknown"
 	}
-	return t.save(`INSERT INTO contribution.audit(id,reason,result,data) VALUES($1,$2,$3,$4)`, struct {
+	b, err := marshalJSON(struct {
 		Actor      contribution.Principal        `json:"actor"`
 		Action     string                        `json:"action"`
 		Target     string                        `json:"target"`
 		Time       time.Time                     `json:"time"`
 		Transition *contribution.AuditTransition `json:"transition,omitempty"`
-	}{a.Actor, a.Action, target, a.Time.UTC(), a.Transition}, a.ID, a.Reason, result)
+	}{a.Actor, a.Action, target, a.Time.UTC(), a.Transition})
+	if err != nil {
+		return err
+	}
+	return safe(t.q.InsertAudit(t.ctx, db.InsertAuditParams{
+		ID:     a.ID,
+		Reason: a.Reason,
+		Result: result,
+		Data:   b,
+	}))
 }
+
 func (r *Repository) Claim(ctx context.Context, worker string, now time.Time, lease time.Duration) (contribution.Job, error) {
 	var out contribution.Job
 	e := r.Transaction(ctx, func(tx contribution.Transaction) error {
-		j, e := read[contribution.Job](tx.(*transaction), `SELECT data FROM contribution.jobs WHERE (state='pending' AND available_at<=$1) OR (state='running' AND lease_until<=$1) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1`, now)
+		raw, e := tx.(*transaction).q.ClaimNextJob(ctx, ts(now))
+		if e != nil {
+			return safe(e)
+		}
+		j, e := decodeOne[contribution.Job](raw)
 		if e != nil {
 			return e
 		}
@@ -144,41 +302,42 @@ func (r *Repository) Claim(ctx context.Context, worker string, now time.Time, le
 }
 
 func (r *Repository) CheckRuntime(ctx context.Context) error {
-	var super, createDB, createRole, bypassRLS, ownerSchema, useSchema, createSchema, foreignAccess bool
-	e := r.DB.QueryRowContext(ctx, `SELECT rolsuper,rolcreatedb,rolcreaterole,rolbypassrls,(SELECT nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user) FROM pg_namespace WHERE nspname='contribution'),has_schema_privilege(current_user,'contribution','USAGE'),has_schema_privilege(current_user,'contribution','CREATE'),EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('storage','media','contribution') AND nspname<>'information_schema' AND NOT starts_with(nspname,'pg_') AND has_schema_privilege(current_user,oid,'USAGE,CREATE')) FROM pg_roles WHERE rolname=current_user`).Scan(&super, &createDB, &createRole, &bypassRLS, &ownerSchema, &useSchema, &createSchema, &foreignAccess)
-	if e != nil || super || createDB || createRole || bypassRLS || ownerSchema || !useSchema || createSchema || foreignAccess {
+	q := db.New(r.Pool)
+	role, err := q.CheckRuntimeRoleAndSchema(ctx)
+	if err != nil || role.Rolsuper.Bool || role.Rolcreatedb.Bool || role.Rolcreaterole.Bool || role.Rolbypassrls.Bool || role.OwnerSchema || !role.UseSchema || role.CreateSchema || role.ForeignAccess {
 		return contribution.ErrDenied
 	}
-	var readAudit, writeAudit, changeAudit bool
-	e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,'contribution.audit','SELECT'),has_table_privilege(current_user,'contribution.audit','INSERT'),has_table_privilege(current_user,'contribution.audit','UPDATE,DELETE,TRUNCATE')`).Scan(&readAudit, &writeAudit, &changeAudit)
-	if e != nil || !readAudit || !writeAudit || changeAudit {
+	auditPrivs, err := q.CheckRuntimeAuditPrivs(ctx)
+	if err != nil || !auditPrivs.CanRead || !auditPrivs.CanWrite || auditPrivs.CanChange {
 		return contribution.ErrDenied
 	}
-	var readPolicy, writePolicy, changePolicy bool
-	e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,'contribution.policy_revisions','SELECT'),has_table_privilege(current_user,'contribution.policy_revisions','INSERT'),has_table_privilege(current_user,'contribution.policy_revisions','UPDATE,DELETE,TRUNCATE')`).Scan(&readPolicy, &writePolicy, &changePolicy)
-	if e != nil || !readPolicy || !writePolicy || changePolicy {
+	policyPrivs, err := q.CheckRuntimePolicyPrivs(ctx)
+	if err != nil || !policyPrivs.CanRead || !policyPrivs.CanWrite || policyPrivs.CanChange {
 		return contribution.ErrDenied
 	}
-	var readEpoch, changeEpoch bool
-	e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,'contribution.audit_retention','SELECT'),has_table_privilege(current_user,'contribution.audit_retention','INSERT,UPDATE,DELETE,TRUNCATE')`).Scan(&readEpoch, &changeEpoch)
-	if e != nil || !readEpoch || changeEpoch {
+	epochPrivs, err := q.CheckRuntimeEpochPrivs(ctx)
+	if err != nil || !epochPrivs.CanRead || epochPrivs.CanChange {
 		return contribution.ErrDenied
 	}
 	for _, table := range []string{"contributions", "jobs", "replays"} {
 		for _, priv := range []string{"SELECT", "INSERT", "UPDATE", "DELETE"} {
-			var allowed bool
-			if e = r.DB.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,$1,$2)`, "contribution."+table, priv).Scan(&allowed); e != nil || !allowed {
+			allowed, err := q.HasTablePrivilege(ctx, db.HasTablePrivilegeParams{
+				Column1: "contribution." + table,
+				Column2: priv,
+			})
+			if err != nil || !allowed {
 				return contribution.ErrDenied
 			}
 		}
 	}
 	return nil
 }
+
 func safe(e error) error {
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) {
 		return contribution.ErrNotFound
 	}
 	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
@@ -190,64 +349,30 @@ func safe(e error) error {
 	}
 	return contribution.ErrUnavailable
 }
+
 func (r *Repository) Transaction(ctx context.Context, run func(contribution.Transaction) error) error {
-	tx, e := r.DB.BeginTx(ctx, nil)
+	tx, e := r.Pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return safe(e)
 	}
-	defer tx.Rollback()
-	if e = run(&transaction{tx, ctx}); e != nil {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if e = run(&transaction{tx: tx, q: db.New(tx), ctx: ctx}); e != nil {
 		return e
 	}
-	return safe(tx.Commit())
+	return safe(tx.Commit(ctx))
 }
+
 func (t *transaction) Lock(key string) error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "stuhelper-contribution:"+key)
-	return safe(e)
-}
-func read[T any](t *transaction, q string, args ...any) (T, error) {
-	var v T
-	var b []byte
-	e := t.tx.QueryRowContext(t.ctx, q, args...).Scan(&b)
-	if e != nil {
-		return v, safe(e)
-	}
-	if json.Unmarshal(b, &v) != nil {
-		return v, contribution.ErrUnavailable
-	}
-	return v, nil
-}
-func list[T any](t *transaction, q string, args ...any) ([]T, error) {
-	rows, e := t.tx.QueryContext(t.ctx, q, args...)
-	if e != nil {
-		return nil, safe(e)
-	}
-	defer rows.Close()
-	out := []T{}
-	for rows.Next() {
-		var b []byte
-		var v T
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &v) != nil {
-			return nil, contribution.ErrUnavailable
-		}
-		out = append(out, v)
-	}
-	return out, safe(rows.Err())
-}
-func (t *transaction) save(q string, v any, args ...any) error {
-	b, e := json.Marshal(v)
-	if e != nil {
-		return contribution.ErrInput
-	}
-	args = append(args, string(b))
-	_, e = t.tx.ExecContext(t.ctx, q, args...)
-	return safe(e)
+	return safe(t.q.AcquireAdvisoryLock(t.ctx, "stuhelper-contribution:"+key))
 }
 
 func (t *transaction) UnsettledOwnerClosures(p contribution.Principal, limit int) ([]contribution.Record, error) {
-	return list[contribution.Record](t, `SELECT c.data FROM contribution.contributions c LEFT JOIN contribution.jobs j ON j.id=c.id
-        WHERE c.owner_key=$1 AND c.data->'View'->>'state'<>'exited' AND (
-        c.data->'View'->>'state'='revoked' AND c.data->'View'->>'desired_state'='revoked'
-        AND (c.data->'View'->>'applied_revision')::bigint=(c.data->'View'->>'control_revision')::bigint AND COALESCE(j.state,'')='complete') IS NOT TRUE
-        ORDER BY CASE WHEN c.data->'View'->>'desired_state'='revoked' THEN 1 ELSE 0 END,c.id LIMIT $2`, contribution.OwnerDomain(p), limit)
+	rows, err := t.q.ListUnsettledOwnerClosures(t.ctx, db.ListUnsettledOwnerClosuresParams{
+		OwnerKey: contribution.OwnerDomain(p),
+		Limit:    int32(limit),
+	})
+	if err != nil {
+		return nil, safe(err)
+	}
+	return decodeMany[contribution.Record](rows)
 }

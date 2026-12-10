@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 	"io"
 	"mime"
 	"net/http"
@@ -13,6 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	contribution "github.com/StuHelper/stuhelper-storage/contribution"
 )
 
 type Authenticator interface {
@@ -57,6 +59,10 @@ func New(s *contribution.Service, a Authenticator) (http.Handler, error) {
 			out, e := run(r, p)
 			if e != nil {
 				failure(w, e)
+				return
+			}
+			if payload, ok := out.(transport.EncodedPayload); ok {
+				transport.RespondConditionalBytes(w, r, "storage-contributions:statistics", true, payload)
 				return
 			}
 			write(w, status, out)
@@ -150,7 +156,7 @@ func New(s *contribution.Service, a Authenticator) (http.Handler, error) {
 		if e := checkQuery(r); e != nil {
 			return nil, e
 		}
-		return s.Statistics(r.Context())
+		return s.StatisticsEncoded(r.Context())
 	})
 	mount("POST "+base, false, 202, func(r *http.Request, p contribution.Principal) (any, error) {
 		if e := checkQuery(r); e != nil {

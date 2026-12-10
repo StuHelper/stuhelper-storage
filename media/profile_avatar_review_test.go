@@ -253,10 +253,8 @@ func TestProfileAvatarReviewHTTPPermissionPaginationAndMigration(t *testing.T) {
 	_, err = h.admin.Exec(unset, ids[3])
 	must(t, err)
 	must(t, h.s.ReviewDownload(h.ctx, avatarReviewer, ids[3], &bytes.Buffer{}))
-	_, err = h.admin.Exec(mediaPostgres.Schema)
-	must(t, err)
-	_, err = h.admin.Exec(mediaPostgres.Schema)
-	must(t, err)
+	h.reapplyMediaMigration(t)
+	must(t, mediaPostgres.Migrate(h.ctx, h.adminPool))
 	upgrading, err := h.s.GetVersion(h.ctx, user, ids[0])
 	must(t, err)
 	if upgrading.State != "verifying" || upgrading.Approved {

@@ -196,11 +196,11 @@ func TestBoundedRetentionCleanupPreservesActiveAndUnexpiredRecords(t *testing.T)
 	if err := exec.Stop(stopCtx); err != nil {
 		t.Fatal(err)
 	}
-	if countRows(`SELECT count(*) FROM storage.outbox WHERE delivered`) != 0 {
+	if countRows(`SELECT count(*) FROM storage.outbox_events WHERE status='delivered'`) != 0 {
 		t.Fatal("executor maintenance sweep did not purge expired delivered outbox events")
 	}
 	// Undelivered outbox events (original undelivered + custody/fresh events) must all remain intact.
-	if countRows(`SELECT count(*) FROM storage.outbox WHERE NOT delivered`) < undeliveredExpected {
+	if countRows(`SELECT count(*) FROM storage.outbox_events WHERE status<>'delivered'`) < undeliveredExpected {
 		t.Fatal("retention cleanup deleted undelivered outbox events")
 	}
 }
@@ -238,7 +238,10 @@ func TestEnrollmentIdentitySurvivesOperationPurge(t *testing.T) {
 
 func TestLegacyRetentionBeginsOnMigration(t *testing.T) {
 	h := harnessFor(t)
-	_, err := h.admin.Exec(`INSERT INTO storage.outbox(id,data,delivered) VALUES('old','{"time":"2000-01-01T00:00:00Z"}',true);
+	_, err := h.admin.Exec(`
+DROP TABLE storage.outbox_events;
+CREATE TABLE storage.outbox(id text PRIMARY KEY, data jsonb NOT NULL, delivered boolean NOT NULL DEFAULT false);
+INSERT INTO storage.outbox(id,data,delivered) VALUES('old','{"id":"old","time":"2000-01-01T00:00:00Z"}',true);
  INSERT INTO storage.objects(id,data) VALUES('legacy','{}');
  INSERT INTO storage.jobs(id,object_id,state,available_at,lease_until,data) VALUES('job','legacy','done','2000-01-01','2000-01-01','{}');
  INSERT INTO storage.custody_operations(id,data) VALUES('custody','{"Complete":true,"AttemptedAt":"2000-01-01T00:00:00Z"}');
@@ -246,13 +249,17 @@ func TestLegacyRetentionBeginsOnMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.reapplyStorageMigration(t)
+	if _, err = h.admin.Exec(`GRANT SELECT,INSERT,UPDATE ON storage.outbox_events TO storage_test_runtime; GRANT USAGE ON ALL SEQUENCES IN SCHEMA storage TO storage_test_runtime; GRANT EXECUTE ON FUNCTION storage.prune_delivered_outbox(timestamptz, integer) TO storage_test_runtime;`); err != nil {
+		t.Fatal(err)
+	}
 	var first time.Time
 	for i := 0; i < 2; i++ {
-		if _, err = h.admin.Exec(postgres.Schema); err != nil {
+		if err = postgres.Migrate(h.ctx, h.adminPool); err != nil {
 			t.Fatal(err)
 		}
 		var stamp time.Time
-		if err = h.db.QueryRow("SELECT delivered_at FROM storage.outbox WHERE id='old'").Scan(&stamp); err != nil {
+		if err = h.db.QueryRow("SELECT sent_at FROM storage.outbox_events WHERE payload->>'id'='old'").Scan(&stamp); err != nil {
 			t.Fatal(err)
 		}
 		if i == 1 && !stamp.Equal(first) {

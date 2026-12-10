@@ -100,8 +100,8 @@ func TestOperationalPolicyPersistsAuditsAndGatesOnlyNewUploads(t *testing.T) {
 	must(t, h.db.QueryRow(`SELECT count(*) FROM media.audit
 	 WHERE data#>>'{event,type}'=$1 AND data#>>'{event,subject}'='operational-policy'
 	   AND data#>>'{event,data,revision}'='2' AND data#>>'{actor,subject}'=$2`, policyEvent, user.Subject).Scan(&audits))
-	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox WHERE data->>'type'=$1
-	 AND data->>'subject'='operational-policy' AND data#>>'{data,revision}'='2'`, policyEvent).Scan(&outbox))
+	must(t, h.db.QueryRow(`SELECT count(*) FROM media.outbox_events WHERE payload->>'type'=$1
+	 AND payload->>'subject'='operational-policy' AND payload#>>'{data,revision}'='2'`, policyEvent).Scan(&outbox))
 	if audits != 1 || outbox != 1 {
 		t.Fatalf("audit/outbox should agree exactly once: %d/%d", audits, outbox)
 	}

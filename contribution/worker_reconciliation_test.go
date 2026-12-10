@@ -128,10 +128,8 @@ func TestExitCompletesWhenCustodyAuthorizationAlreadyExpired(t *testing.T) {
 		j.State = "blocked"
 		return tx.SaveJob(j)
 	}))
-	for range 2 {
-		_, e = h.admin.Exec(cp.Schema)
-		must(t, e)
-	}
+	h.reapplyContributionMigration(t)
+	must(t, cp.Migrate(h.ctx, h.adminPool))
 
 	// early still has Control.Until > now on storage@v0.1.0, so once Until passes (+60m) periodic poll completes exit without password renewal.
 	h.clock.Add(60 * time.Minute)

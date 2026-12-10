@@ -8,7 +8,6 @@ import (
 	"time"
 
 	contribution "github.com/StuHelper/stuhelper-storage/contribution"
-	contributionpg "github.com/StuHelper/stuhelper-storage/contribution/postgres"
 )
 
 func TestHistoricalAdoptionReceiptSurvivesUpgradeAndBindingWrites(t *testing.T) {
@@ -26,8 +25,7 @@ func TestHistoricalAdoptionReceiptSurvivesUpgradeAndBindingWrites(t *testing.T) 
 	_, err = h.admin.Exec(`UPDATE contribution.contributions SET data=jsonb_set(
 		data #- '{View,control_revision}', '{Adoption}', $2::jsonb) WHERE id=$1`, original.ID, string(raw))
 	must(t, err)
-	_, err = h.admin.Exec(contributionpg.Schema)
-	must(t, err)
+	h.reapplyContributionMigration(t)
 
 	cfg := h.cfg
 	cfg.Policy.MaxBytes = request.Conditions.LimitBytes - 1
