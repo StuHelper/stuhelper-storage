@@ -345,6 +345,37 @@ func (s *Service) readSource(ctx context.Context, o Object, excluded string) (*s
 	}
 	return nil, ErrUnavailable
 }
+
+type transferHeartbeatKey struct{}
+
+// WithTransferHeartbeat registers a progress callback on ctx that storage
+// invokes as chunks are read from upstream providers during staging.
+func WithTransferHeartbeat(ctx context.Context, fn func()) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	if prev, ok := ctx.Value(transferHeartbeatKey{}).(func()); ok && prev != nil {
+		next := fn
+		fn = func() {
+			prev()
+			next()
+		}
+	}
+	return context.WithValue(ctx, transferHeartbeatKey{}, fn)
+}
+
+type heartbeatWriter struct {
+	dst io.Writer
+	fn  func()
+}
+
+func (w *heartbeatWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 && w.fn != nil {
+		w.fn()
+	}
+	return w.dst.Write(p)
+}
+
 func (s *Service) readRemote(ctx context.Context, o Object, i Instance, remote Locator) (*stagedFile, error) {
 	driver, err := s.resolver.Resolve(ctx, i)
 	if err != nil {
@@ -364,6 +395,9 @@ func (s *Service) readRemote(ctx context.Context, o Object, i Instance, remote L
 			return nil, e
 		}
 		sink = &decryptedWriter{contentCipher: c, dst: w}
+	}
+	if hb, ok := ctx.Value(transferHeartbeatKey{}).(func()); ok && hb != nil {
+		sink = &heartbeatWriter{dst: sink, fn: hb}
 	}
 	n, err := driver.Read(ctx, i, remote, sink)
 	if err == nil && (n != o.storedBytes() || w.remaining != 0 || hex.EncodeToString(h.Sum(nil)) != o.SHA256) {

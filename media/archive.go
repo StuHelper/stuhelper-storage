@@ -261,11 +261,12 @@ func (s *Service) archive(ctx context.Context, p Principal, ids []string, accept
 	if dst == nil {
 		return ErrInput
 	}
-	ctx, done, e := s.begin(ctx)
+	ctx, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return e
 	}
 	defer done()
+	dst = &pulseWriter{dst: dst, pulse: pulse}
 	manifest, e := s.archiveManifest(ctx, p, ids, accepted == nil)
 	if e != nil {
 		return e

@@ -266,11 +266,19 @@ func mountEndpoint(mux *http.ServeMux, path string, opts routeOptions, run endpo
 		deadline, _ := ctx.Deadline()
 		_ = controller.SetReadDeadline(deadline)
 		_ = controller.SetWriteDeadline(deadline)
+		expired := make(chan struct{})
 		stopIO := context.AfterFunc(ctx, func() {
+			defer close(expired)
 			_ = controller.SetReadDeadline(time.Now())
 			_ = controller.SetWriteDeadline(time.Now())
 		})
-		defer stopIO()
+		defer func() {
+			if !stopIO() {
+				<-expired
+			}
+			_ = controller.SetReadDeadline(time.Time{})
+			_ = controller.SetWriteDeadline(time.Time{})
+		}()
 		r = r.WithContext(ctx)
 		r.Body = http.MaxBytesReader(w, r.Body, opts.maxBodyBytes)
 		var p storage.Principal

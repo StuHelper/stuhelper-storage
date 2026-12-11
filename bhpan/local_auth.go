@@ -94,6 +94,9 @@ func extractNextData(body []byte) ([]byte, bool) {
 			if value == "" {
 				value = string(a[3])
 			}
+			if value == "" {
+				value = string(a[4])
+			}
 			attrs[strings.ToLower(string(a[1]))] = html.UnescapeString(value)
 		}
 		if attrs["id"] == "__NEXT_DATA__" {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	storage "github.com/StuHelper/stuhelper-storage"
+	"io"
 	"mime"
 	"slices"
 	"strings"
@@ -132,6 +133,67 @@ func (s *Service) begin(ctx context.Context) (context.Context, func(), error) {
 		done()
 		return nil, nil, withLimit(ErrTransferBusy, int64(s.cfg.ParallelTransfers))
 	}
+}
+
+// beginStream reserves a transfer slot bounded by an idle progress timeout
+// instead of a fixed total wall-clock cap so verified large/slow downloads and
+// archive streams succeed as long as bytes keep moving.
+func (s *Service) beginStream(ctx context.Context) (context.Context, func(), func(), error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, nil, nil, ErrUnavailable
+	}
+	s.active.Add(1)
+	s.mu.Unlock()
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		s.active.Done()
+		return nil, nil, nil, withLimit(ErrTransferBusy, int64(s.cfg.ParallelTransfers))
+	}
+	work, cancel := context.WithCancelCause(ctx)
+	stopShutdown := context.AfterFunc(s.ctx, func() { cancel(context.Canceled) })
+	var mu sync.Mutex
+	stopped := false
+	timer := time.AfterFunc(s.cfg.OperationTimeout, func() {
+		cancel(context.DeadlineExceeded)
+	})
+	pulse := func() {
+		mu.Lock()
+		if !stopped {
+			timer.Reset(s.cfg.OperationTimeout)
+		}
+		mu.Unlock()
+	}
+	work = storage.WithTransferHeartbeat(work, pulse)
+	done := func() {
+		mu.Lock()
+		stopped = true
+		timer.Stop()
+		mu.Unlock()
+		stopShutdown()
+		cancel(nil)
+		<-s.slots
+		s.active.Done()
+	}
+	return work, pulse, done, nil
+}
+
+type pulseWriter struct {
+	dst   io.Writer
+	pulse func()
+}
+
+func (w *pulseWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 && w.pulse != nil {
+		w.pulse()
+	}
+	n, err := w.dst.Write(p)
+	if n > 0 && w.pulse != nil {
+		w.pulse()
+	}
+	return n, err
 }
 func (s *Service) authorize(ctx context.Context, p Principal, action string, a Access) error {
 	if s.ctx.Err() != nil {

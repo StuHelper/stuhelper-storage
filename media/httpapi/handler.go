@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/StuHelper/stuhelper-storage"
 	media "github.com/StuHelper/stuhelper-storage/media"
 	"github.com/StuHelper/stuhelper-storage/media/sdk"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -53,23 +55,73 @@ type authMux struct {
 	h *handler
 }
 
+type streamResponseWriter struct {
+	http.ResponseWriter
+	pulse func()
+}
+
+func (w *streamResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *streamResponseWriter) Write(p []byte) (int, error) {
+	if w.pulse != nil {
+		w.pulse()
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
 	upload := pattern == "PUT /api/v1/media/uploads/{id}/content" || pattern == "PATCH /api/v1/media/uploads/{id}/content"
+	streaming := strings.HasSuffix(pattern, "/download") || strings.HasSuffix(pattern, "/review") || pattern == "POST /api/v1/media/archives"
 	m.ServeMux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		ctx, cancel := context.WithTimeout(r.Context(), m.h.s.OperationTimeout())
-		defer cancel()
+		timeout := m.h.s.OperationTimeout()
+		controller := http.NewResponseController(w)
+		var ctx context.Context
+		var cancel context.CancelFunc
+		var stopIdle func()
+		if streaming {
+			var cancelCause context.CancelCauseFunc
+			ctx, cancelCause = context.WithCancelCause(r.Context())
+			cancel = func() { cancelCause(nil) }
+			var mu sync.Mutex
+			stopped := false
+			idle := time.AfterFunc(timeout, func() { cancelCause(context.DeadlineExceeded) })
+			pulse := func() {
+				mu.Lock()
+				if !stopped {
+					idle.Reset(timeout)
+				}
+				mu.Unlock()
+				_ = controller.SetWriteDeadline(time.Now().Add(timeout))
+			}
+			stopIdle = func() {
+				mu.Lock()
+				stopped = true
+				idle.Stop()
+				mu.Unlock()
+			}
+			ctx = storage.WithTransferHeartbeat(ctx, pulse)
+			w = &streamResponseWriter{ResponseWriter: w, pulse: pulse}
+			_ = controller.SetReadDeadline(time.Now().Add(timeout))
+			_ = controller.SetWriteDeadline(time.Now().Add(timeout))
+		} else {
+			ctx, cancel = context.WithTimeout(r.Context(), timeout)
+			deadline, _ := ctx.Deadline()
+			_ = controller.SetReadDeadline(deadline)
+			_ = controller.SetWriteDeadline(deadline)
+		}
+		defer func() {
+			if stopIdle != nil {
+				stopIdle()
+			}
+			cancel()
+		}()
 		if trace := r.Header.Get("Traceparent"); trace != "" {
 			ctx = media.WithTraceID(ctx, trace)
 		} else if id := r.Header.Get("X-Request-Id"); id != "" {
 			ctx = media.WithTraceID(ctx, id)
 		}
 		r = r.WithContext(ctx)
-		controller := http.NewResponseController(w)
-		deadline, _ := ctx.Deadline()
-		_ = controller.SetReadDeadline(deadline)
-		_ = controller.SetWriteDeadline(deadline)
 		expired := make(chan struct{})
 		stop := context.AfterFunc(ctx, func() {
 			defer close(expired)
