@@ -272,6 +272,16 @@ func (p *Pool) Revoke(ref string, revision int64) {
 	p.mu.Lock()
 	var cancelProvision context.CancelFunc
 	if token.MatchString(ref) && revision > 0 {
+		if len(p.revoked) >= 4096 {
+			for k := range p.revoked {
+				if k != ref && p.sessions[k] == nil && p.provisioning[k] == nil {
+					delete(p.revoked, k)
+					if len(p.revoked) < 2048 {
+						break
+					}
+				}
+			}
+		}
 		p.revoked[ref] = max(p.revoked[ref], revision)
 		if work := p.provisioning[ref]; work != nil && work.revision <= revision {
 			cancelProvision = work.cancel
@@ -327,6 +337,9 @@ func (p *Pool) expire(expected *session) {
 	delete(p.sessions, expected.ref)
 	p.versions[expected.ref]++
 	expected.cancel()
+	if expected.timer != nil {
+		expected.timer.Stop()
+	}
 	p.cleanupRefLocked(expected.ref)
 	p.mu.Unlock()
 	expected.client.Close()
