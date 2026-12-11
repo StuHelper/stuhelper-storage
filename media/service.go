@@ -195,6 +195,19 @@ func (w *pulseWriter) Write(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+type pulseReader struct {
+	src   io.Reader
+	pulse func()
+}
+
+func (r *pulseReader) Read(p []byte) (int, error) {
+	n, err := r.src.Read(p)
+	if n > 0 && r.pulse != nil {
+		r.pulse()
+	}
+	return n, err
+}
 func (s *Service) authorize(ctx context.Context, p Principal, action string, a Access) error {
 	if s.ctx.Err() != nil {
 		return ErrUnavailable

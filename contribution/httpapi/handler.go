@@ -38,6 +38,10 @@ func New(s *contribution.Service, a Authenticator) (http.Handler, error) {
 			deadline, _ := ctx.Deadline()
 			_ = controller.SetReadDeadline(deadline)
 			_ = controller.SetWriteDeadline(deadline)
+			defer func() {
+				_ = controller.SetReadDeadline(time.Time{})
+				_ = controller.SetWriteDeadline(time.Time{})
+			}()
 			r.Body = http.MaxBytesReader(w, r.Body, 16384)
 			var p contribution.Principal
 			if !public {

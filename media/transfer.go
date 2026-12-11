@@ -77,12 +77,13 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 	if !idOK(id) || !validKey(key) || src == nil {
 		return Version{}, ErrInput
 	}
-	work, done, e := s.begin(ctx)
+	work, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return Version{}, e
 	}
 	defer done()
 	ctx = work
+	src = &pulseReader{src: src, pulse: pulse}
 	var v Version
 	var complete bool
 	var probeStorage, retry bool
@@ -431,12 +432,13 @@ func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string,
 	if !idOK(id) || !validKey(key) || offset < 0 || src == nil {
 		return Version{}, ErrInput
 	}
-	work, done, e := s.begin(ctx)
+	work, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return Version{}, e
 	}
 	defer done()
 	ctx = work
+	src = &pulseReader{src: src, pulse: pulse}
 	var v Version
 	var replayCandidate bool
 	e = s.repo.Transaction(ctx, func(tx Transaction) error {
