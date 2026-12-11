@@ -364,6 +364,15 @@ func WithTransferHeartbeat(ctx context.Context, fn func()) context.Context {
 	return context.WithValue(ctx, transferHeartbeatKey{}, fn)
 }
 
+// TransferHeartbeat returns the transfer progress callback attached to ctx, if any.
+func TransferHeartbeat(ctx context.Context) func() {
+	if ctx == nil {
+		return nil
+	}
+	fn, _ := ctx.Value(transferHeartbeatKey{}).(func())
+	return fn
+}
+
 type heartbeatWriter struct {
 	dst io.Writer
 	fn  func()

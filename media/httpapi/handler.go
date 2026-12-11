@@ -70,7 +70,9 @@ func (w *streamResponseWriter) Write(p []byte) (int, error) {
 
 func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
 	upload := pattern == "PUT /api/v1/media/uploads/{id}/content" || pattern == "PATCH /api/v1/media/uploads/{id}/content"
-	streaming := strings.HasSuffix(pattern, "/download") || strings.HasSuffix(pattern, "/review") || pattern == "POST /api/v1/media/archives"
+	streaming := pattern == "GET /api/v1/media/references/{id}/content" ||
+		pattern == "GET /api/v1/media/versions/{id}/review-content" ||
+		pattern == "POST /api/v1/media/archives/content"
 	m.ServeMux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -92,7 +94,9 @@ func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *htt
 					idle.Reset(timeout)
 				}
 				mu.Unlock()
-				_ = controller.SetWriteDeadline(time.Now().Add(timeout))
+				deadline := time.Now().Add(timeout)
+				_ = controller.SetReadDeadline(deadline)
+				_ = controller.SetWriteDeadline(deadline)
 			}
 			stopIdle = func() {
 				mu.Lock()
