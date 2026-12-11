@@ -272,6 +272,16 @@ func (p *Pool) Revoke(ref string, revision int64) {
 	p.mu.Lock()
 	var cancelProvision context.CancelFunc
 	if token.MatchString(ref) && revision > 0 {
+		if len(p.revoked) >= 4096 {
+			for k := range p.revoked {
+				if k != ref && p.sessions[k] == nil && p.provisioning[k] == nil {
+					delete(p.revoked, k)
+					if len(p.revoked) < 2048 {
+						break
+					}
+				}
+			}
+		}
 		p.revoked[ref] = max(p.revoked[ref], revision)
 		if work := p.provisioning[ref]; work != nil && work.revision <= revision {
 			cancelProvision = work.cancel
@@ -327,6 +337,9 @@ func (p *Pool) expire(expected *session) {
 	delete(p.sessions, expected.ref)
 	p.versions[expected.ref]++
 	expected.cancel()
+	if expected.timer != nil {
+		expected.timer.Stop()
+	}
 	p.cleanupRefLocked(expected.ref)
 	p.mu.Unlock()
 	expected.client.Close()
@@ -683,11 +696,23 @@ func (s *session) writeMultipart(ctx context.Context, client multipartClient, pa
 		if len(grants) != last-first+1 {
 			return remote, storage.ErrUnavailable
 		}
-		for idx, g := range grants {
+		for idx := 0; idx < len(grants); idx++ {
 			if err := s.checkContext(ctx); err != nil {
 				return remote, err
 			}
 			num := first + idx
+			g := grants[idx]
+			if !g.Deadline().IsZero() && !g.Deadline().After(time.Now().Add(time.Minute)) {
+				refreshed, err := client.PartGrants(ctx, u, num, last)
+				if err != nil {
+					return remote, s.safeErr(ctx, "part-grants", err)
+				}
+				if len(refreshed) != last-num+1 {
+					return remote, storage.ErrUnavailable
+				}
+				copy(grants[idx:], refreshed)
+				g = grants[idx]
+			}
 			partLen := min(partSize, remaining)
 			part, err := client.WritePart(ctx, g, io.LimitReader(src, partLen), partLen)
 			if err != nil {

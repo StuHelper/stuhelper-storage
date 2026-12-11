@@ -77,12 +77,13 @@ func (s *Service) Upload(ctx context.Context, p Principal, id, key string, src i
 	if !idOK(id) || !validKey(key) || src == nil {
 		return Version{}, ErrInput
 	}
-	work, done, e := s.begin(ctx)
+	work, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return Version{}, e
 	}
 	defer done()
 	ctx = work
+	src = &pulseReader{src: src, pulse: pulse}
 	var v Version
 	var complete bool
 	var probeStorage, retry bool
@@ -431,12 +432,13 @@ func (s *Service) AppendUpload(ctx context.Context, p Principal, id, key string,
 	if !idOK(id) || !validKey(key) || offset < 0 || src == nil {
 		return Version{}, ErrInput
 	}
-	work, done, e := s.begin(ctx)
+	work, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return Version{}, e
 	}
 	defer done()
 	ctx = work
+	src = &pulseReader{src: src, pulse: pulse}
 	var v Version
 	var replayCandidate bool
 	e = s.repo.Transaction(ctx, func(tx Transaction) error {
@@ -614,11 +616,12 @@ func (s *Service) deliverDownload(ctx context.Context, p Principal, id string, o
 	if !idOK(id) || dst == nil {
 		return ErrInput
 	}
-	ctx, done, e := s.begin(ctx)
+	ctx, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return e
 	}
 	defer done()
+	dst = &pulseWriter{dst: dst, pulse: pulse}
 	v, err := s.ReferenceVersion(ctx, p, id)
 	if err != nil {
 		return err
@@ -681,11 +684,12 @@ func (s *Service) ReviewDownload(ctx context.Context, p Principal, id string, ds
 	if !idOK(id) || dst == nil {
 		return ErrInput
 	}
-	ctx, done, e := s.begin(ctx)
+	ctx, pulse, done, e := s.beginStream(ctx)
 	if e != nil {
 		return e
 	}
 	defer done()
+	dst = &pulseWriter{dst: dst, pulse: pulse}
 	var object string
 	var quarantine, published Protection
 	var authAccess Access

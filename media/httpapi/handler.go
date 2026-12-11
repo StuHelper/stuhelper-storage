@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/StuHelper/stuhelper-storage"
 	media "github.com/StuHelper/stuhelper-storage/media"
 	"github.com/StuHelper/stuhelper-storage/media/sdk"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,10 +40,14 @@ type requestState struct {
 type trackedBody struct {
 	io.ReadCloser
 	exceeded *http.MaxBytesError
+	pulse    func()
 }
 
 func (b *trackedBody) Read(p []byte) (int, error) {
 	n, e := b.ReadCloser.Read(p)
+	if n > 0 && b.pulse != nil {
+		b.pulse()
+	}
 	if e != nil {
 		errors.As(e, &b.exceeded)
 	}
@@ -53,23 +59,77 @@ type authMux struct {
 	h *handler
 }
 
+type streamResponseWriter struct {
+	http.ResponseWriter
+	pulse func()
+}
+
+func (w *streamResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *streamResponseWriter) Write(p []byte) (int, error) {
+	if w.pulse != nil {
+		w.pulse()
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
 	upload := pattern == "PUT /api/v1/media/uploads/{id}/content" || pattern == "PATCH /api/v1/media/uploads/{id}/content"
+	streaming := pattern == "GET /api/v1/media/references/{id}/content" ||
+		pattern == "GET /api/v1/media/versions/{id}/review-content" ||
+		pattern == "POST /api/v1/media/archives/content"
 	m.ServeMux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		ctx, cancel := context.WithTimeout(r.Context(), m.h.s.OperationTimeout())
-		defer cancel()
+		timeout := m.h.s.OperationTimeout()
+		controller := http.NewResponseController(w)
+		var ctx context.Context
+		var cancel context.CancelFunc
+		var stopIdle func()
+		var bodyPulse func()
+		if streaming || upload {
+			var cancelCause context.CancelCauseFunc
+			ctx, cancelCause = context.WithCancelCause(r.Context())
+			cancel = func() { cancelCause(nil) }
+			var mu sync.Mutex
+			stopped := false
+			idle := time.AfterFunc(timeout, func() { cancelCause(context.DeadlineExceeded) })
+			pulse := func() {
+				mu.Lock()
+				if !stopped {
+					idle.Reset(timeout)
+					deadline := time.Now().Add(timeout)
+					_ = controller.SetReadDeadline(deadline)
+					_ = controller.SetWriteDeadline(deadline)
+				}
+				mu.Unlock()
+			}
+			stopIdle = func() {
+				mu.Lock()
+				stopped = true
+				idle.Stop()
+				mu.Unlock()
+			}
+			ctx = storage.WithTransferHeartbeat(ctx, pulse)
+			if streaming {
+				w = &streamResponseWriter{ResponseWriter: w, pulse: pulse}
+			}
+			if upload {
+				bodyPulse = pulse
+			}
+			_ = controller.SetReadDeadline(time.Now().Add(timeout))
+			_ = controller.SetWriteDeadline(time.Now().Add(timeout))
+		} else {
+			ctx, cancel = context.WithTimeout(r.Context(), timeout)
+			deadline, _ := ctx.Deadline()
+			_ = controller.SetReadDeadline(deadline)
+			_ = controller.SetWriteDeadline(deadline)
+		}
 		if trace := r.Header.Get("Traceparent"); trace != "" {
 			ctx = media.WithTraceID(ctx, trace)
 		} else if id := r.Header.Get("X-Request-Id"); id != "" {
 			ctx = media.WithTraceID(ctx, id)
 		}
 		r = r.WithContext(ctx)
-		controller := http.NewResponseController(w)
-		deadline, _ := ctx.Deadline()
-		_ = controller.SetReadDeadline(deadline)
-		_ = controller.SetWriteDeadline(deadline)
 		expired := make(chan struct{})
 		stop := context.AfterFunc(ctx, func() {
 			defer close(expired)
@@ -77,9 +137,13 @@ func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *htt
 			_ = controller.SetWriteDeadline(time.Now())
 		})
 		defer func() {
+			if stopIdle != nil {
+				stopIdle()
+			}
 			if !stop() {
 				<-expired
 			}
+			cancel()
 			_ = controller.SetReadDeadline(time.Time{})
 			_ = controller.SetWriteDeadline(time.Time{})
 		}()
@@ -109,7 +173,7 @@ func (m *authMux) HandleFunc(pattern string, next func(http.ResponseWriter, *htt
 			failure(w, media.ErrInput)
 			return
 		}
-		tracked := &trackedBody{ReadCloser: http.MaxBytesReader(w, raw, limit)}
+		tracked := &trackedBody{ReadCloser: http.MaxBytesReader(w, raw, limit), pulse: bodyPulse}
 		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, requestState{principal: p, body: tracked}))
 		r.Body = tracked
 		next(w, r)

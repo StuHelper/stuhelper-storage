@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	storage "github.com/StuHelper/stuhelper-storage"
 	media "github.com/StuHelper/stuhelper-storage/media"
 	"github.com/StuHelper/stuhelper-storage/media/httpapi"
 	"github.com/StuHelper/stuhelper-storage/media/sdk"
@@ -1103,5 +1104,117 @@ func TestConnectionDeadlineClearedAfterRequest(t *testing.T) {
 		if len(values) != 2 || values[0].IsZero() || !values[1].IsZero() {
 			t.Fatal(values)
 		}
+	}
+}
+
+type heartbeatMediaStore struct {
+	media.Store
+	ticks    int
+	interval time.Duration
+}
+
+func (s *heartbeatMediaStore) pace(ctx context.Context) error {
+	hb := storage.TransferHeartbeat(ctx)
+	for i := 0; i < s.ticks; i++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(s.interval):
+		}
+		if hb != nil {
+			hb()
+		}
+	}
+	return nil
+}
+
+func (s *heartbeatMediaStore) Download(ctx context.Context, actor media.Principal, id string, w io.Writer) error {
+	if err := s.pace(ctx); err != nil {
+		return err
+	}
+	return s.Store.Download(ctx, actor, id, w)
+}
+
+func (s *heartbeatMediaStore) ReviewDownload(ctx context.Context, actor media.Principal, id string, w io.Writer) error {
+	if err := s.pace(ctx); err != nil {
+		return err
+	}
+	return s.Store.ReviewDownload(ctx, actor, id, w)
+}
+
+func TestHTTPStreamingRoutesUseIdleTimeoutInsteadOfWallClock(t *testing.T) {
+	h := newFixture(t)
+	data := []byte("verified-stream-payload")
+	v := h.ready(t, h.newUpload(t, "stream-idle", data))
+	ref := h.bind(t, v, "res-stream-idle")
+
+	cfg := h.cfg
+	cfg.OperationTimeout = time.Second
+	// 5 * 260ms = 1.3s > 1s OperationTimeout, proving all 3 real streaming routes
+	// use idle-timeout heartbeat extension rather than a fixed total wall-clock cap.
+	paced := &heartbeatMediaStore{Store: h.store, ticks: 5, interval: 260 * time.Millisecond}
+	svc, err := media.New(h.repo, h.policy, paced, cfg)
+	must(t, err)
+	defer svc.Close(h.ctx)
+	handler, err := httpapi.New(svc, authenticate{}, 1<<20)
+	must(t, err)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	reqRef, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/media/references/"+ref.ID+"/content", nil)
+	must(t, err)
+	reqRef.Header.Set("Authorization", "Bearer fixture-owner")
+	respRef, err := srv.Client().Do(reqRef)
+	must(t, err)
+	bodyRef, err := io.ReadAll(respRef.Body)
+	respRef.Body.Close()
+	must(t, err)
+	if respRef.StatusCode != http.StatusOK || !bytes.Equal(bodyRef, data) {
+		t.Fatalf("GET reference content status=%d body=%q", respRef.StatusCode, string(bodyRef))
+	}
+
+	reqRev, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/media/versions/"+v.ID+"/review-content", nil)
+	must(t, err)
+	reqRev.Header.Set("Authorization", "Bearer fixture-owner")
+	respRev, err := srv.Client().Do(reqRev)
+	must(t, err)
+	bodyRev, err := io.ReadAll(respRev.Body)
+	respRev.Body.Close()
+	must(t, err)
+	if respRev.StatusCode != http.StatusOK || !bytes.Equal(bodyRev, data) {
+		t.Fatalf("GET review content status=%d body=%q", respRev.StatusCode, string(bodyRev))
+	}
+
+	reqArc, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/media/archives/content", bytes.NewReader(mustJSON(t, media.ArchiveRequest{
+		Filename:   "bundle.zip",
+		References: []string{ref.ID},
+	})))
+	must(t, err)
+	reqArc.Header.Set("Authorization", "Bearer fixture-owner")
+	reqArc.Header.Set("Content-Type", "application/json")
+	respArc, err := srv.Client().Do(reqArc)
+	must(t, err)
+	bodyArc, err := io.ReadAll(respArc.Body)
+	respArc.Body.Close()
+	must(t, err)
+	if respArc.StatusCode != http.StatusOK {
+		t.Fatalf("POST archives content status=%d body=%q", respArc.StatusCode, string(bodyArc))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(bodyArc), int64(len(bodyArc)))
+	must(t, err)
+	found := false
+	for _, entry := range zr.File {
+		rc, err := entry.Open()
+		must(t, err)
+		got, err := io.ReadAll(rc)
+		rc.Close()
+		must(t, err)
+		if bytes.Equal(got, data) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("archive did not contain expected file payload (entries=%d)", len(zr.File))
 	}
 }

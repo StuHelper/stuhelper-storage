@@ -158,15 +158,16 @@ func (e *Executor) worker(ctx context.Context, id string) {
 		}
 		e.mu.Unlock()
 		// Empty queues and failures are polled with a fixed lower bound.
-		if !worked || err != nil {
+		if err != nil {
 			if !e.wait(ctx, backoff) {
 				return
 			}
-		}
-		if err != nil {
 			backoff = min(30*time.Second, backoff*2)
 		} else {
 			backoff = e.cfg.PollInterval
+			if !worked && !e.wait(ctx, backoff) {
+				return
+			}
 		}
 	}
 }
@@ -178,7 +179,7 @@ func (e *Executor) maintenance(ctx context.Context) {
 		}
 	}()
 	for !e.stopping() {
-		started := time.Now()
+		started := e.now()
 		work, cancel := context.WithTimeout(ctx, MaintenanceSweepTimeout)
 		err := e.maintenanceSweep(work, &position)
 		cancel()

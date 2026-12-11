@@ -110,7 +110,7 @@ func (e *Executor) refreshNextInstance(ctx context.Context, position *maintenanc
 			if position.quotaRetries == nil {
 				position.quotaRetries = make(map[string]quotaRetry)
 			}
-			position.quotaRetries[i.ID] = quotaRetry{due: time.Now().Add(quotaRetryInterval)}
+			position.quotaRetries[i.ID] = quotaRetry{due: e.now().Add(quotaRetryInterval)}
 			e.reportQuotaRetry(i.ID, i.CredentialRevision, true)
 		}
 		return false, err
@@ -131,19 +131,19 @@ func retryableQuota(err error) bool {
 // Failed quota refreshes receive a separate budget between sweeps. Healthy
 // accounts and object or retention maintenance stay on their normal cadence.
 func (e *Executor) waitForMaintenance(ctx context.Context, nextSweep time.Time, position *maintenancePosition) bool {
-	for time.Now().Before(nextSweep) {
+	for e.now().Before(nextSweep) {
 		next := nextSweep
 		for _, retry := range position.quotaRetries {
 			if retry.due.Before(next) {
 				next = retry.due
 			}
 		}
-		if !e.wait(ctx, time.Until(next)) {
+		if !e.wait(ctx, next.Sub(e.now())) {
 			return false
 		}
-		if time.Now().Before(nextSweep) {
+		if e.now().Before(nextSweep) {
 			work, cancel := context.WithDeadline(ctx, nextSweep)
-			e.retryQuotas(work, position, time.Now())
+			e.retryQuotas(work, position, e.now())
 			cancel()
 		}
 	}
@@ -161,13 +161,17 @@ func (e *Executor) retryQuotas(ctx context.Context, position *maintenancePositio
 		work, cancel := context.WithTimeout(ctx, e.cfg.MaintenanceTimeout)
 		err := e.backend.RefreshInstance(work, e.cfg.Principal, id)
 		cancel()
+		// Do not consume retry budget when interrupted by the outer sweep deadline.
+		if ctx.Err() != nil {
+			return
+		}
 		retry.attempted++
 		if retry.attempted == maxQuotaRetries || !retryableQuota(err) {
 			delete(position.quotaRetries, id)
 			e.reportQuotaRetry(id, 0, false)
 			continue
 		}
-		retry.due = time.Now().Add(quotaRetryInterval << retry.attempted)
+		retry.due = e.now().Add(quotaRetryInterval << retry.attempted)
 		position.quotaRetries[id] = retry
 	}
 }
