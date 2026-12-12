@@ -3,9 +3,9 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper-storage/internal/transferhttp"
 	"io"
 	"mime"
 	"net/http"
@@ -244,11 +244,12 @@ func (h *handler) operations(_ http.ResponseWriter, r *http.Request, p storage.P
 }
 
 type routeOptions struct {
-	auth            Authenticator
-	public          bool
-	timeout         time.Duration
-	maxBodyBytes    int64
-	unavailableCode string
+	auth              Authenticator
+	public            bool
+	upload, streaming bool
+	timeout           time.Duration
+	maxBodyBytes      int64
+	unavailableCode   string
 
 	successStatus func(*http.Request) int
 }
@@ -257,28 +258,12 @@ func mountEndpoint(mux *http.ServeMux, path string, opts routeOptions, run endpo
 	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		ctx, cancel := context.WithTimeout(r.Context(), opts.timeout)
-		defer cancel()
+		w, r, finish := transferhttp.Budget(w, r, opts.timeout, opts.upload, opts.streaming)
+		defer finish()
+		ctx := r.Context()
 		if tp := r.Header.Get("Traceparent"); tp != "" {
 			ctx = storage.WithTraceParent(ctx, tp)
 		}
-		controller := http.NewResponseController(w)
-		deadline, _ := ctx.Deadline()
-		_ = controller.SetReadDeadline(deadline)
-		_ = controller.SetWriteDeadline(deadline)
-		expired := make(chan struct{})
-		stopIO := context.AfterFunc(ctx, func() {
-			defer close(expired)
-			_ = controller.SetReadDeadline(time.Now())
-			_ = controller.SetWriteDeadline(time.Now())
-		})
-		defer func() {
-			if !stopIO() {
-				<-expired
-			}
-			_ = controller.SetReadDeadline(time.Time{})
-			_ = controller.SetWriteDeadline(time.Time{})
-		}()
 		r = r.WithContext(ctx)
 		r.Body = http.MaxBytesReader(w, r.Body, opts.maxBodyBytes)
 		var p storage.Principal
@@ -324,6 +309,8 @@ func (h *handler) mount(mux *http.ServeMux, path string, upload bool, run endpoi
 	}
 	mountEndpoint(mux, path, routeOptions{
 		auth:            h.auth,
+		upload:          upload,
+		streaming:       path == "GET /api/v1/storage/objects/{id}/content" || path == "GET /api/v1/storage/objects/{id}/review-content",
 		timeout:         5 * time.Minute,
 		maxBodyBytes:    limit,
 		unavailableCode: "identity_unavailable",

@@ -206,6 +206,7 @@
     "STORAGE-35": [
       "bhpan_recovery_test.go#TestMultipartRechecksObjectAfterPartUpload",
       "drivers/bhpan/bhpan_test.go#TestMultipartUploadCheckpointRevocationAndFallback",
+      "httpapi/stream_test.go#TestObjectTransfersUseIdleBudget",
       "transfer_http_test.go#TestStreamingHashRangeAndETagDownload"
     ],
     "STORAGE-36": [
